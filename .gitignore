@@ -1,0 +1,16 @@
+.DS_Store
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+/.idea/
+/.vscode/
+/.agents/
+/.aws/
+/.codex/
+/*.ipynb
+/*.pdf
+/depth_sweep.png
+/lectures/
+/data/raw/
+/artifacts/
