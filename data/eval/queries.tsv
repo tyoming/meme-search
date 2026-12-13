@@ -1,0 +1,33 @@
+query_id	query	query_type	split
+q01	I don't always	quote	test
+q02	one does not simply	quote	test
+q03	keep calm and carry on	quote	test
+q04	that moment when	quote	test
+q05	what if I told you	quote	test
+q06	why you no	quote	test
+q07	you had one job	quote	test
+q08	ain't nobody got time for that	quote	test
+q09	this is fine	quote	test
+q10	may the force be with you	quote	test
+q11	you shall not pass	quote	test
+q12	shut up and take my money	quote	test
+q13	when your alarm goes off and you want five more minutes	situation	test
+q14	when you have an exam tomorrow and haven't studied	situation	test
+q15	when your boss asks you to work on the weekend	situation	test
+q16	when your cat acts like it owns the house	situation	test
+q17	when your parents ask you to fix the WiFi	situation	test
+q18	when you order something online and it looks different in real life	situation	test
+q19	when you say you're on a diet and then someone offers you pizza	situation	test
+q20	when your friend shows up late to their own party	situation	test
+q21	when your team loses and you blame the referee	situation	test
+q22	when you spend all your money before payday	situation	test
+q23	when a politician makes a promise they never keep	situation	test
+q24	when you're the only one doing the group project	situation	test
+d01	I can has cheezburger	quote	dev
+d02	imma let you finish	quote	dev
+d03	so you're telling me there's a chance	quote	dev
+d04	nobody expects the Spanish Inquisition	quote	dev
+d05	when you accidentally send a message to the wrong person	situation	dev
+d06	when your coffee is the only thing keeping you awake	situation	dev
+d07	when you forget somebody's name right after meeting them	situation	dev
+d08	when your dog looks guilty after chewing your shoes	situation	dev

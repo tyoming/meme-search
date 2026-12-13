@@ -1,0 +1,15 @@
+[corpus]
+archive = "data/raw/meme_data.zip"
+md5 = "6ef0ae702a87b3b3526eae1cd61ab98c"
+minimum = 5000
+
+[evaluation]
+queries = "data/eval/queries.tsv"
+qrels = "data/eval/qrels_cp2.tsv"
+output = "artifacts/cp2"
+seed = 20260605
+run_depth = 50
+
+[bm25]
+k1 = 1.2
+b = 0.75

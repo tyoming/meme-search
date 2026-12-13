@@ -1,0 +1,30 @@
+[statistics]
+seed = 20260605
+permutations = 100000
+alpha = 0.05
+
+[[comparisons]]
+name = "final_vs_bm25"
+candidate = "final"
+baseline = "bm25"
+primary = true
+
+[[comparisons]]
+name = "dense_vs_bm25"
+candidate = "dense_exact"
+baseline = "bm25"
+
+[[comparisons]]
+name = "hybrid_vs_bm25"
+candidate = "hybrid_rrf"
+baseline = "bm25"
+
+[[comparisons]]
+name = "reranker"
+candidate = "final"
+baseline = "hybrid_rrf"
+
+[[comparisons]]
+name = "rrf_vs_weighted"
+candidate = "final"
+baseline = "final_weighted"
