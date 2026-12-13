@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meme Search</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/search.js"></script>
+</head>
+<body>
+  <main class="page">
+    <header class="page-header">
+      <h1>Meme Search</h1>
+      <p id="search-instructions">Enter a quote or describe a situation in English</p>
+    </header>
+
+    <form id="search-form" role="search">
+      <div class="search-row">
+        <input id="query" class="query" type="text" aria-label="Search query"
+          aria-describedby="search-instructions query-message"
+          placeholder="when you fix a bug by accident" autocomplete="off">
+        <button class="search-button" type="submit">Search</button>
+      </div>
+      <div class="query-feedback">
+        <span id="query-message" role="alert"></span>
+        <span id="query-count" hidden></span>
+      </div>
+      <fieldset class="mode-field">
+        <legend class="visually-hidden">Search mode</legend>
+        <div class="modes">
+          <label><input type="radio" name="mode" value="bm25" checked><span>BM25</span></label>
+          <label><input type="radio" name="mode" value="dense_exact"><span>Dense exact</span></label>
+          <label><input type="radio" name="mode" value="hybrid_rrf"><span>Hybrid RRF</span></label>
+          <label><input type="radio" name="mode" value="final"><span>Final</span></label>
+        </div>
+      </fieldset>
+    </form>
+
+    <section id="results" class="results" aria-labelledby="results-title" hidden>
+      <header class="results-header">
+        <h2 id="results-title">Results</h2>
+        <p id="result-mode" class="result-mode" hidden></p>
+      </header>
+      <p id="search-status" class="search-status" role="status" aria-atomic="true"></p>
+      <button id="retry-search" class="quiet-button" type="button" hidden>Try again</button>
+      <div id="gallery" class="gallery"></div>
+    </section>
+  </main>
+
+  <template id="card-template">
+    <article class="card">
+      <button class="preview image-surface" type="button">
+        <img alt="">
+        <span class="image-message" hidden>Image unavailable</span>
+        <span class="rank" aria-hidden="true"></span>
+      </button>
+    </article>
+  </template>
+
+  <dialog id="meme-viewer" class="viewer" aria-label="Meme preview">
+    <div class="viewer-header">
+      <span class="rank" id="viewer-rank"></span>
+      <button class="quiet-button" id="close-viewer" type="button" autofocus>Close</button>
+    </div>
+    <div class="viewer-content">
+      <div class="image-surface viewer-image">
+        <img alt="">
+        <span class="image-message" hidden>Image unavailable</span>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

@@ -157,6 +157,12 @@ def cmd_finalize(args):
     ))
 
 
+def cmd_serve(args):
+    from .web import serve_search
+
+    serve_search(args.config, args.corpus, args.port)
+
+
 def parser():
     root = argparse.ArgumentParser(prog='meme_search')
     commands = root.add_subparsers(dest='command', required=True)
@@ -176,6 +182,12 @@ def parser():
     retrieve.add_argument('--k1', type=float, default=1.2)
     retrieve.add_argument('--b', type=float, default=0.75)
     retrieve.set_defaults(handler=search)
+
+    web = commands.add_parser('serve', help='start the local Meme Search website')
+    web.add_argument('--config', default='configs/final.toml')
+    web.add_argument('--corpus', help='override the corpus manifest in the config')
+    web.add_argument('--port', type=int, default=8000)
+    web.set_defaults(handler=cmd_serve)
 
     evaluator = argparse.ArgumentParser(add_help=False)
     evaluator.add_argument('--run', action='append', required=True)
