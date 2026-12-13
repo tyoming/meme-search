@@ -152,32 +152,29 @@
 
 ---
 
-## 5. Выгруженные пулы и команды для участника 3 / команды
+## 5. Выгруженные пулы и команды для разметки и финализации
 
-Подробные правила оценки 0–2, калибровочные примеры и пошаговая инструкция для разметчика вынесены в [`docs/labeling-guide.md`](labeling-guide.md). Все готовые пулы дополнительно сохранены в [`data/eval/pools/`](../data/eval/pools/), чтобы разметку можно было запускать без предварительного запуска нейронных моделей.
+Подробные правила оценки 0–2, калибровочные примеры и требования к разметке мультимодальным агентом / через веб-интерфейс вынесены в [`docs/labeling-guide.md`](labeling-guide.md). Все готовые пулы сохранены в [`data/eval/pools/`](../data/eval/pools/), чтобы разметку можно было запускать без нейронных пакетов.
 
 Все выдачи проверены: 0 пустых выдач по всем режимам, ранги 1..50 последовательны, дубликатов `meme_id` нет.
 
 | Назначение | Файл | Пар для разметки |
 | --- | --- | ---: |
-| Настройка `dev` (17 вариантов, 8 запросов) | [`artifacts/dev/pool_dev.tsv`](../artifacts/dev/pool_dev.tsv) | **301** |
-| `test`, только новые пары (сверх 240 из `qrels_cp2.tsv`) | [`artifacts/final/pool_test_new.tsv`](../artifacts/final/pool_test_new.tsv) | **485** |
-| `test`, полный слепой пул по всем 9 системам | [`artifacts/final/pool_test_blind_all.tsv`](../artifacts/final/pool_test_blind_all.tsv) | **725** |
-| `test`, стратифицированная 10% перекрёстная сверка (`seed=20260605`) | [`artifacts/final/pool_test_recheck_10pct.tsv`](../artifacts/final/pool_test_recheck_10pct.tsv) | **72** |
-| Визуальная диагностика (8 запросов `visual_diag`) | [`artifacts/visual_diag/pool_visual_diag.tsv`](../artifacts/visual_diag/pool_visual_diag.tsv) | **265** |
+| Настройка `dev` (17 вариантов, 8 запросов) | [`data/eval/pools/pool_dev.tsv`](../data/eval/pools/pool_dev.tsv) | **301** |
+| `test`, только новые пары (сверх 240 из `qrels_cp2.tsv`, все 9 систем) | [`data/eval/pools/pool_test_new.tsv`](../data/eval/pools/pool_test_new.tsv) | **485** |
+| `test`, полный слепой пул по всем 9 системам | [`data/eval/pools/pool_test_blind_all.tsv`](../data/eval/pools/pool_test_blind_all.tsv) | **725** |
+| `test`, стратифицированная 10% сверка (`seed=20260605`) | [`data/eval/pools/pool_test_recheck_10pct.tsv`](../data/eval/pools/pool_test_recheck_10pct.tsv) | **72** |
+| Визуальная диагностика (8 сцен `visual_diag`) | [`data/eval/pools/pool_visual_diag.tsv`](../data/eval/pools/pool_visual_diag.tsv) | **265** |
 
 ### Порядок действий после разметки
 
 ```bash
-# 1. Разметка dev-пула и автоматический выбор параметров на dev
-python -m meme_search label --pool artifacts/dev/pool_dev.tsv --output data/eval/qrels_dev.tsv
+# 1. Выбор параметров на dev (после разметки pool_dev.tsv -> data/eval/qrels_dev.tsv)
 python -m meme_search select-dev --runs artifacts/dev/runs_dev.tsv --qrels data/eval/qrels_dev.tsv --output artifacts/dev/selection
 
-# 2. Независимая сверка 10% и разметка новых test-пар, затем согласованное слияние в data/eval/qrels.tsv
-python -m meme_search label --pool artifacts/final/pool_test_recheck_10pct.tsv --output artifacts/final/recheck_p2.tsv
-python -m meme_search label --pool artifacts/final/pool_test_new.tsv --output artifacts/final/ratings_new.tsv
+# 2. Сборка итогового data/eval/qrels.tsv из проверенного CP2 и новых оценок (pool_test_new.tsv -> ratings_new.tsv)
 python -m meme_search merge-qrels data/eval/qrels_cp2_verified.tsv artifacts/final/ratings_new.tsv --output data/eval/qrels.tsv
 
-# 3. Итоговые метрики, тесты значимости и разбор 5 провалов по трассам этапов
+# 3. Итоговые метрики 9 систем, тесты значимости и трассы 5 провалов
 python -m meme_search finalize --run artifacts/final/runs.tsv --qrels data/eval/qrels.tsv --output artifacts/final
 ```

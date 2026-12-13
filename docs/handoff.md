@@ -9,12 +9,12 @@
   - Векторы `sentence-transformers/all-MiniLM-L6-v2` (384d, `14.82 с`), `IVFIndex` (64 кластера, `0.50 с`), `CLIP ViT-B/32` Вариант A (`49.49 с`, `140.69 img/s`) и Вариант B (`49.86 с`, `139.63 img/s`).
   - По правилу `dev ANN Recall@10 ≥ 0.90` в [`configs/final.toml`](../configs/final.toml) зафиксирован `nprobe = 64` (полное совпадение с точным поиском; на малом корпусе точный NumPy быстрее: `0.175 мс` против `1.421 мс` при `nprobe=64`).
   - Сквозная задержка онлайн на CPU (`8` потоков, кэш cross-encoder выключен, `N=96`): `bm25` `3.70 мс` p50, `dense_exact` `8.02 мс`, `hybrid_rrf` `15.03 мс`, `final` `89.25 мс` (`p95 = 147.81 мс`), `clip_rerank` `133.16 мс`, `clip_candidates` `139.47 мс`, `clip_both` `145.04 мс`.
-- **Выгрузки и пулы готовы к разметке (скопированы также в [`data/eval/pools/`](../data/eval/pools/)):**
-  - `dev` (`17` вариантов × `8` запросов): [`artifacts/dev/runs_dev.tsv`](../artifacts/dev/runs_dev.tsv), пул [`data/eval/pools/pool_dev.tsv`](../data/eval/pools/pool_dev.tsv) (`301` пара).
+- **Выгрузки и пулы, которые осталось разметить ([`data/eval/pools/`](../data/eval/pools/)):**
+  - `dev` (`17` вариантов × `8` запросов): [`artifacts/dev/runs_dev.tsv`](../artifacts/dev/runs_dev.tsv), пул [`pool_dev.tsv`](../data/eval/pools/pool_dev.tsv) (`301` пара).
   - `test` (`9` систем × `24` запроса): [`artifacts/final/runs.tsv`](../artifacts/final/runs.tsv) (`bm25` включён один раз), пулы: `485` новых пар ([`pool_test_new.tsv`](../data/eval/pools/pool_test_new.tsv)), `725` пар полного слепого пула ([`pool_test_blind_all.tsv`](../data/eval/pools/pool_test_blind_all.tsv)) и `72` пары стратифицированной 10% сверки ([`pool_test_recheck_10pct.tsv`](../data/eval/pools/pool_test_recheck_10pct.tsv)).
-  - Визуальная диагностика (`8` запросов): [`data/eval/pools/pool_visual_diag.tsv`](../data/eval/pools/pool_visual_diag.tsv) (`265` пар).
+  - Визуальная диагностика (`8` сцен): [`pool_visual_diag.tsv`](../data/eval/pools/pool_visual_diag.tsv) (`265` пар).
 
-Подробные правила шкалы 0–2 и команды запуска интерфейса смотри в [инструкции разметчику](labeling-guide.md).
+Подробные правила шкалы 0–2, требования к агентской разметке и команды запуска смотри в [инструкции разметчику](labeling-guide.md).
 
 ## Контракт для UI участника 3
 
@@ -34,8 +34,9 @@ hits = engine.search(query, mode='final', limit=10)
 - Для 4 основных и всех CLIP-режимов установите `pip install -r requirements-neural.txt`.
 - Первые 10 результатов `engine.search(q, mode, 10)` гарантированно совпадают с пакетным `runs.tsv` (`limit=50`).
 
-## Открытые вопросы для команды (после ручной разметки)
+## Что осталось сделать
 
-1. Разметить `artifacts/dev/pool_dev.tsv` (301 пара) и выполнить `python -m meme_search select-dev --runs artifacts/dev/runs_dev.tsv --qrels data/eval/qrels_dev.tsv --output artifacts/dev/selection` для выбора веса `final_weighted` (`0.25/0.5/0.75`), варианта CLIP (`A/B`) и решения о включении CLIP-режима в UI.
-2. Провести слепую 10% сверку (`pool_test_recheck_10pct.tsv`), разметить `485` новых пар (`pool_test_new.tsv`), согласовать спорные `qrels_cp2.tsv` в отдельной копии и собрать единый `data/eval/qrels.tsv` через `merge-qrels`.
-3. Запустить `python -m meme_search finalize --run artifacts/final/runs.tsv --qrels data/eval/qrels.tsv --output artifacts/final` (или сквозной `python -m meme_search reproduce --config configs/final.toml`) для получения финальных `nDCG@10`/`MAP`/`MRR`, тестов значимости `compare` и трасс 5 провалов `error_analysis.json`.
+1. Разметить выгруженные пулы (мультимодальным агентом + выборочная проверка глазами): `pool_dev.tsv` (301 пара), `pool_test_recheck_10pct.tsv` (72 пары) и `pool_test_new.tsv` (485 пар) / `pool_test_blind_all.tsv` (725 пар), при желании также `pool_visual_diag.tsv` (265 пар).
+2. Выполнить `python -m meme_search select-dev --runs artifacts/dev/runs_dev.tsv --qrels data/eval/qrels_dev.tsv --output artifacts/dev/selection` для выбора веса `final_weighted`, варианта CLIP `A/B` и решения о включении CLIP в демо.
+3. Слить итоговый `data/eval/qrels.tsv` через `merge-qrels` и запустить `python -m meme_search finalize --run artifacts/final/runs.tsv --qrels data/eval/qrels.tsv --output artifacts/final` (метрики 9 систем, тесты значимости `compare`, трассы 5 провалов `error_analysis.json`).
+4. Участник 3 собирает UI поверх `SearchEngine`, проверяет чистый запуск `reproduce --config configs/final.toml` и сводит итоговый отчёт и демо.
