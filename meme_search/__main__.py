@@ -23,6 +23,12 @@ def print_json(value):
 
 def reproduce(args):
     config = read_config(args.config)
+    if 'dense' in config:
+        from .experiments import reproduce_full
+
+        print_json(reproduce_full(args.config, prepare_only=args.prepare_only))
+        return
+
     corpus = config['corpus']
     options = config['evaluation']
     output = Path(options['output'])
@@ -46,11 +52,19 @@ def reproduce(args):
 
 
 def search(args):
-    documents = load_corpus(args.corpus)
-    index = BM25(documents, args.k1, args.b)
+    if args.mode == 'bm25' and not args.use_config:
+        documents = load_corpus(args.corpus)
+        index = BM25(documents, args.k1, args.b)
+        hits = index.search(args.query, args.limit)
+    else:
+        from .engine import SearchEngine
+
+        engine = SearchEngine.from_config(args.config, corpus_path=args.corpus if args.corpus_explicit else None)
+        documents = engine.documents
+        hits = engine.search(args.query, mode=args.mode, limit=args.limit)
     print_json([
         asdict(hit) | {'text': documents[hit.meme_id].text, 'image_path': documents[hit.meme_id].image_path}
-        for hit in index.search(args.query, args.limit)
+        for hit in hits
     ])
 
 
@@ -97,17 +111,66 @@ def compare(args):
     print_json({'comparisons': count})
 
 
+def cmd_build_indexes(args):
+    from .experiments import build_all_indexes
+
+    print_json(build_all_indexes(args.config, force=args.force))
+
+
+def cmd_ivf_bench(args):
+    from .experiments import benchmark_ivf
+
+    nprobes = tuple(int(x) for x in args.nprobes.split(','))
+    print_json(benchmark_ivf(args.config, args.output, nprobes=nprobes, passes=args.passes, warmups=args.warmups, seed=args.seed))
+
+
+def cmd_latency_bench(args):
+    from .experiments import benchmark_latency
+
+    print_json(benchmark_latency(args.config, args.output, passes=args.passes, warmups=args.warmups, seed=args.seed))
+
+
+def cmd_run_dev(args):
+    from .experiments import run_dev_suite
+
+    print_json(run_dev_suite(args.config, args.output))
+
+
+def cmd_run_test(args):
+    from .experiments import run_test_suite
+
+    print_json(run_test_suite(args.config, args.output))
+
+
+def cmd_select_dev(args):
+    from .experiments import select_dev_params
+
+    print_json(select_dev_params(args.runs, args.queries, args.qrels, args.output, split=args.split))
+
+
+def cmd_finalize(args):
+    from .experiments import finalize_evaluation
+
+    print_json(finalize_evaluation(
+        args.run, args.queries, args.qrels, args.comparisons, args.traces, args.output,
+        split=args.split, clip_focus_mode=args.clip_focus,
+    ))
+
+
 def parser():
     root = argparse.ArgumentParser(prog='meme_search')
     commands = root.add_subparsers(dest='command', required=True)
 
-    cp2 = commands.add_parser('reproduce', help='rebuild the Memotion BM25 package')
+    cp2 = commands.add_parser('reproduce', help='rebuild corpus, indexes, runs and metrics from config')
     cp2.add_argument('--config', default='configs/cp2.toml')
     cp2.add_argument('--prepare-only', action='store_true')
     cp2.set_defaults(handler=reproduce)
 
-    retrieve = commands.add_parser('search', help='search the corpus with BM25')
+    retrieve = commands.add_parser('search', help='search the corpus in any supported mode')
     retrieve.add_argument('query')
+    retrieve.add_argument('--mode', default='bm25')
+    retrieve.add_argument('--config', default='configs/final.toml')
+    retrieve.add_argument('--use-config', action='store_true')
     retrieve.add_argument('--corpus', default='artifacts/cp2/corpus/corpus.jsonl')
     retrieve.add_argument('--limit', type=int, default=10)
     retrieve.add_argument('--k1', type=float, default=1.2)
@@ -152,12 +215,67 @@ def parser():
     stats.add_argument('--split', default='test')
     stats.add_argument('--output', required=True)
     stats.set_defaults(handler=compare)
+
+    build_idx = commands.add_parser('build-indexes', help='build and validate MiniLM, IVF, and CLIP A/B artifacts')
+    build_idx.add_argument('--config', default='configs/final.toml')
+    build_idx.add_argument('--force', action='store_true')
+    build_idx.set_defaults(handler=cmd_build_indexes)
+
+    ivf_b = commands.add_parser('ivf-bench', help='sweep IVF nprobe vs exact search on dev and test')
+    ivf_b.add_argument('--config', default='configs/dev.toml')
+    ivf_b.add_argument('--output', default='artifacts/benchmarks/ivf')
+    ivf_b.add_argument('--nprobes', default='1,2,4,8,16,64')
+    ivf_b.add_argument('--passes', type=int, default=12)
+    ivf_b.add_argument('--warmups', type=int, default=2)
+    ivf_b.add_argument('--seed', type=int, default=20260605)
+    ivf_b.set_defaults(handler=cmd_ivf_bench)
+
+    lat_b = commands.add_parser('latency-bench', help='measure cold-start and steady-state per-stage CPU latencies')
+    lat_b.add_argument('--config', default='configs/final.toml')
+    lat_b.add_argument('--output', default='artifacts/benchmarks/latency')
+    lat_b.add_argument('--passes', type=int, default=12)
+    lat_b.add_argument('--warmups', type=int, default=2)
+    lat_b.add_argument('--seed', type=int, default=20260605)
+    lat_b.set_defaults(handler=cmd_latency_bench)
+
+    r_dev = commands.add_parser('run-dev', help='run dev tuning/ablation suite and export pool_dev.tsv')
+    r_dev.add_argument('--config', default='configs/dev.toml')
+    r_dev.add_argument('--output', default='artifacts/dev')
+    r_dev.set_defaults(handler=cmd_run_dev)
+
+    r_test = commands.add_parser('run-test', help='run all 9 test systems and export team pooling files')
+    r_test.add_argument('--config', default='configs/final.toml')
+    r_test.add_argument('--output', default='artifacts/final')
+    r_test.set_defaults(handler=cmd_run_test)
+
+    s_dev = commands.add_parser('select-dev', help='choose dev hyperparameters from labeled dev qrels')
+    s_dev.add_argument('--runs', default='artifacts/dev/runs_dev.tsv')
+    s_dev.add_argument('--queries', default='data/eval/queries.tsv')
+    s_dev.add_argument('--qrels', required=True)
+    s_dev.add_argument('--split', default='dev')
+    s_dev.add_argument('--output', default='artifacts/dev/selection')
+    s_dev.set_defaults(handler=cmd_select_dev)
+
+    fin = commands.add_parser('finalize', help='evaluate, run paired tests, and extract 5-failure trace analysis')
+    fin.add_argument('--run', action='append', required=True)
+    fin.add_argument('--queries', default='data/eval/queries.tsv')
+    fin.add_argument('--qrels', required=True)
+    fin.add_argument('--comparisons', default='configs/comparisons.toml')
+    fin.add_argument('--traces', default='artifacts/final/stage_traces.jsonl')
+    fin.add_argument('--split', default='test')
+    fin.add_argument('--clip-focus', default='clip_rerank')
+    fin.add_argument('--output', default='artifacts/final')
+    fin.set_defaults(handler=cmd_finalize)
+
     return root
 
 
 def main():
     root = parser()
     args = root.parse_args()
+    if args.command == 'search':
+        import sys
+        args.corpus_explicit = '--corpus' in sys.argv
     try:
         args.handler(args)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:

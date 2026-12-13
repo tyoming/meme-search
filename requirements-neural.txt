@@ -1,0 +1,9 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+torch==2.15.0+cpu
+sentence-transformers==6.3.0
+transformers==5.27.1
+scikit-learn==1.10.0
+onnxruntime==1.32.0
+huggingface-hub==2.7.0
+tokenizers==0.23.3
