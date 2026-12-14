@@ -312,6 +312,108 @@ class EngineAndWorkflowTests(unittest.TestCase):
             self.assertEqual(sel['chosen_clip_variant'], 'A')
             self.assertEqual(sel['chosen_clip_mode_for_demo'], 'clip_rerank')
 
+    def test_error_analysis_selects_lowest_final_when_no_bm25_loss(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            queries_path = root / 'queries.tsv'
+            write_tsv(
+                queries_path,
+                QUERY_FIELDS,
+                [(f'q{i}', f'query {i}', 'quote' if i < 3 else 'situation', 'test') for i in range(6)],
+            )
+            systems = ['bm25', 'dense_exact', 'hybrid_rrf', 'final', 'final_weighted', 'clip_both']
+            run_rows = []
+            qrels_rows = []
+            trace_lines = []
+            # final has >= bm25 everywhere; q0, q1, q2 have lowest final scores;
+            # q3 has a large clip_both regression vs final; q4, q5 are strong ties.
+            for qi in range(6):
+                qid = f'q{qi}'
+                qrels_rows.extend([(qid, 'm0', 2), (qid, 'm1', 1), (qid, 'm2', 0)])
+                final_order = ['m2', 'm1', 'm0'] if qi in (0, 1, 2) else ['m0', 'm1', 'm2']
+                bm25_order = ['m2', 'm1', 'm0'] if qi in (0, 1, 2) else ['m2', 'm0', 'm1']
+                clip_order = ['m2', 'm1', 'm0'] if qi == 3 else ['m0', 'm1', 'm2']
+                orders = {
+                    'bm25': bm25_order,
+                    'dense_exact': ['m0', 'm2', 'm1'],
+                    'hybrid_rrf': ['m1', 'm0', 'm2'],
+                    'final': final_order,
+                    'final_weighted': ['m1', 'm2', 'm0'],
+                    'clip_both': clip_order,
+                }
+                for sys_name in systems:
+                    for rank, mid in enumerate(orders[sys_name], 1):
+                        run_rows.append((sys_name, qid, mid, rank, 1.0 / rank))
+                trace_lines.append(json.dumps({
+                    'query_id': qid,
+                    'bm25': {'matches': [{'meme_id': m, 'rank': r, 'score': 1.0} for r, m in enumerate(bm25_order, 1)]},
+                    'dense_exact': {'matches': [{'meme_id': m, 'rank': r, 'score': 1.0} for r, m in enumerate(orders['dense_exact'], 1)]},
+                    'final': {
+                        'matches': [{'meme_id': m, 'rank': r, 'score': 1.0} for r, m in enumerate(final_order, 1)],
+                        'stages': {
+                            'dense_ivf': [{'meme_id': 'm0', 'rank': 1, 'score': 0.9}],
+                            'fused': [{'meme_id': 'm2', 'rank': 1, 'score': 0.03}, {'meme_id': 'm0', 'rank': 2, 'score': 0.02}],
+                        },
+                    },
+                    'clip_both': {
+                        'matches': [{'meme_id': m, 'rank': r, 'score': 1.0} for r, m in enumerate(clip_order, 1)],
+                        'stages': {'dense_ivf': [], 'fused': []},
+                    },
+                }))
+            runs_path = root / 'runs.tsv'
+            qrels_path = root / 'qrels.tsv'
+            traces_path = root / 'traces.jsonl'
+            write_tsv(runs_path, RUN_FIELDS, run_rows)
+            write_tsv(qrels_path, QREL_FIELDS, qrels_rows)
+            traces_path.write_text('\n'.join(trace_lines) + '\n', encoding='utf-8')
+
+            out_dir = root / 'out'
+            res = finalize_evaluation(
+                [runs_path], queries_path, qrels_path, 'configs/comparisons.toml', traces_path, out_dir, split='test',
+            )
+            self.assertEqual(res['error_analysis_count'], 5)
+            analysis = json.loads((out_dir / 'error_analysis.json').read_text(encoding='utf-8'))
+            self.assertEqual([item['query_id'] for item in analysis[:3]], ['q0', 'q1', 'q2'])
+            self.assertTrue(all(item['selection_reason'] == 'lowest_final_ndcg' for item in analysis[:3]))
+            self.assertEqual(analysis[3]['query_id'], 'q3')
+            self.assertEqual(analysis[3]['system'], 'clip_both')
+            self.assertEqual(analysis[3]['selection_reason'], 'worst_clip_both_minus_final')
+            self.assertNotEqual(analysis[4]['first_lost_stage'], 'ranked_below_higher_error_in_top10')
+
+    def test_web_server_search_smoke(self):
+        import threading
+        import urllib.request
+        from meme_search.web import create_server
+
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._make_mock_engine(Path(tmp))
+            server = create_server(engine, port=0)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                base = f'http://127.0.0.1:{server.server_port}'
+                with urllib.request.urlopen(f'{base}/', timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    body = resp.read().decode('utf-8')
+                    self.assertIn('Meme Search', body)
+
+                for mode in ('bm25', 'final'):
+                    req = urllib.request.Request(
+                        f'{base}/api/search',
+                        data=json.dumps({'query': 'alpha meme', 'mode': mode}).encode('utf-8'),
+                        headers={'Content-Type': 'application/json'},
+                        method='POST',
+                    )
+                    with urllib.request.urlopen(req, timeout=5) as resp:
+                        self.assertEqual(resp.status, 200)
+                        payload = json.loads(resp.read().decode('utf-8'))
+                        self.assertTrue(len(payload['results']) > 0)
+                        self.assertEqual(payload['results'][0]['rank'], 1)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
 
 if __name__ == '__main__':
     unittest.main()

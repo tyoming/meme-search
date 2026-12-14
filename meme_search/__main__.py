@@ -236,7 +236,7 @@ def parser():
     ivf_b = commands.add_parser('ivf-bench', help='sweep IVF nprobe vs exact search on dev and test')
     ivf_b.add_argument('--config', default='configs/dev.toml')
     ivf_b.add_argument('--output', default='artifacts/benchmarks/ivf')
-    ivf_b.add_argument('--nprobes', default='1,2,4,8,16,64')
+    ivf_b.add_argument('--nprobes', default='1,2,4,8,16,32,64')
     ivf_b.add_argument('--passes', type=int, default=12)
     ivf_b.add_argument('--warmups', type=int, default=2)
     ivf_b.add_argument('--seed', type=int, default=20260605)

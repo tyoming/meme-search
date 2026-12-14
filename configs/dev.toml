@@ -49,7 +49,7 @@ batch_size = 16
 
 [evaluation]
 queries = "data/eval/queries.tsv"
-qrels = "data/eval/qrels_dev.tsv"
+qrels = "data/eval/qrels_dev_full.tsv"
 output = "artifacts/dev"
 seed = 20260605
 run_depth = 50

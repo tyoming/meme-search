@@ -132,7 +132,7 @@ def build_all_indexes(config_path: str | Path, force: bool = False) -> dict:
 def benchmark_ivf(
     config_path: str | Path,
     output_dir: str | Path,
-    nprobes: tuple[int, ...] = (1, 2, 4, 8, 16, 64),
+    nprobes: tuple[int, ...] = (1, 2, 4, 8, 16, 32, 64),
     passes: int = 12,
     warmups: int = 2,
     seed: int = 20260605,
@@ -700,28 +700,8 @@ def _diagnose_query_failure(
     top_hit: str | None,
     qrels_for_query: dict[str, int],
     traces_for_query: dict,
+    ndcg_at_10: float | None = None,
 ) -> dict:
-    best_rel_id = None
-    best_rel_grade = 0
-    if qrels_for_query:
-        best_rel_id, best_rel_grade = max(
-            qrels_for_query.items(),
-            key=lambda item: (item[1], item[0]),
-        )
-    if best_rel_grade == 0:
-        return {
-            'query_id': qid,
-            'query': query_text,
-            'query_type': query_type,
-            'system': system_name,
-            'top_meme_id': top_hit,
-            'top_meme_grade': qrels_for_query.get(top_hit, 0) if top_hit else None,
-            'best_known_relevant_id': None,
-            'best_known_grade': best_rel_grade,
-            'first_lost_stage': 'no_relevant_in_pool',
-            'details': 'No graded relevant meme (grade >= 1) in current pool; ambiguous between corpus coverage, retrieval miss, and unjudged tail.',
-        }
-
     sys_trace = traces_for_query.get(system_name, {})
     stages = sys_trace.get('stages', {})
     bm25_ranks = {h['meme_id']: h['rank'] for h in traces_for_query.get('bm25', {}).get('matches', [])}
@@ -731,12 +711,46 @@ def _diagnose_query_failure(
     fused_ranks = {h['meme_id']: h['rank'] for h in stages.get('fused', [])}
     final_ranks = {h['meme_id']: h['rank'] for h in sys_trace.get('matches', [])}
 
+    positives = [(mid, grade) for mid, grade in qrels_for_query.items() if grade >= 1]
+    if not positives:
+        return {
+            'query_id': qid,
+            'query': query_text,
+            'query_type': query_type,
+            'system': system_name,
+            'ndcg_at_10': round(ndcg_at_10, 6) if ndcg_at_10 is not None else None,
+            'top_meme_id': top_hit,
+            'top_meme_grade': qrels_for_query.get(top_hit, 0) if top_hit else None,
+            'best_known_relevant_id': None,
+            'best_known_grade': 0,
+            'first_lost_stage': 'no_relevant_in_pool',
+            'details': 'No graded relevant meme (grade >= 1) in current pool; ambiguous between corpus coverage, retrieval miss, and unjudged tail.',
+        }
+
+    def _diag_sort_key(item: tuple[str, int]) -> tuple:
+        mid, grade = item
+        sys_rank = final_ranks.get(mid)
+        outside_top10 = sys_rank is None or sys_rank > 10
+        not_rank1 = sys_rank != 1
+        # Prefer highest grade among positives that missed top-10 (or at least missed rank 1)
+        return (
+            1 if not_rank1 else 0,
+            grade,
+            1 if outside_top10 else 0,
+            sys_rank if sys_rank is not None else 10**6,
+            mid,
+        )
+
+    best_rel_id, best_rel_grade = max(positives, key=_diag_sort_key)
+
     if best_rel_id not in bm25_ranks and best_rel_id not in ivf_ranks and best_rel_id not in clip_ranks:
         stage = 'ivf_missed_exact_had' if best_rel_id in exact_ranks else 'missed_in_all_branches_top50'
     elif best_rel_id not in fused_ranks or fused_ranks[best_rel_id] > 20:
         stage = 'outside_rerank_prefix_top20'
     elif best_rel_id not in final_ranks or final_ranks[best_rel_id] > 10:
         stage = 'demoted_below_top10_at_rerank'
+    elif final_ranks.get(best_rel_id) == 1:
+        stage = 'top1_relevant_incomplete_top10_recall'
     else:
         stage = 'ranked_below_higher_error_in_top10'
 
@@ -745,6 +759,7 @@ def _diagnose_query_failure(
         'query': query_text,
         'query_type': query_type,
         'system': system_name,
+        'ndcg_at_10': round(ndcg_at_10, 6) if ndcg_at_10 is not None else None,
         'top_meme_id': top_hit,
         'top_meme_grade': qrels_for_query.get(top_hit, 0) if top_hit else None,
         'best_known_relevant_id': best_rel_id,
@@ -769,7 +784,7 @@ def finalize_evaluation(
     traces_path: str | Path,
     output_dir: str | Path,
     split: str = 'test',
-    clip_focus_mode: str = 'clip_rerank',
+    clip_focus_mode: str = 'clip_both',
 ) -> dict:
     """Run final evaluation, paired significance tests, CLIP exploratory deltas, and 5-failure error analysis."""
     out_dir = Path(output_dir)
@@ -833,8 +848,9 @@ def finalize_evaluation(
                 }
 
     # Reproducible 5-failure error analysis:
-    # 3 worst (final - bm25) + 2 worst (clip_focus_mode - final) on remaining queries;
-    # if fewer regressions, fill by lowest absolute `final` nDCG@10 (tie-break by query_id).
+    # Up to 3 genuine `final` regressions vs `bm25`, filled by lowest absolute `final` nDCG@10.
+    # Remaining slots (to 5): genuine CLIP regressions vs `final` (delta < -0.05 and nDCG < 0.70),
+    # then filled by remaining lowest absolute `final` nDCG@10 queries.
     traces_by_q = {}
     if Path(traces_path).is_file():
         for line in Path(traces_path).read_text(encoding='utf-8').splitlines():
@@ -849,41 +865,66 @@ def finalize_evaluation(
     failures = []
     used_qids = set()
     if 'final' in by_sys_q and 'bm25' in by_sys_q:
-        ranked_final = sorted(
-            queries.keys(),
+        final_regressions = sorted(
+            [qid for qid in queries if by_sys_q['final'][qid] < by_sys_q['bm25'][qid]],
             key=lambda qid: (by_sys_q['final'][qid] - by_sys_q['bm25'][qid], by_sys_q['final'][qid], qid),
         )
-        for qid in ranked_final[:3]:
+        lowest_final = sorted(
+            [qid for qid in queries if qid not in final_regressions],
+            key=lambda qid: (by_sys_q['final'][qid], qid),
+        )
+        final_picks = (final_regressions + lowest_final)[:3]
+        for qid in final_picks:
             used_qids.add(qid)
             top_hit = runs[('final', qid)][0].meme_id if runs.get(('final', qid)) else None
             entry = _diagnose_query_failure(
                 qid, queries[qid].query, queries[qid].query_type, 'final',
                 top_hit, by_query_qrels[qid], traces_by_q.get(qid, {}),
+                ndcg_at_10=by_sys_q['final'][qid],
             )
-            entry['selection_reason'] = 'worst_final_minus_bm25'
-            entry['delta_final_minus_bm25'] = round(by_sys_q['final'][qid] - by_sys_q['bm25'][qid], 6)
+            delta = by_sys_q['final'][qid] - by_sys_q['bm25'][qid]
+            entry['selection_reason'] = 'worst_final_minus_bm25' if delta < 0 else 'lowest_final_ndcg'
+            entry['delta_final_minus_bm25'] = round(delta, 6)
             failures.append(entry)
 
     remaining = [qid for qid in queries if qid not in used_qids]
-    if clip_focus_mode in by_sys_q and 'final' in by_sys_q:
-        ranked_clip = sorted(
-            remaining,
-            key=lambda qid: (by_sys_q[clip_focus_mode][qid] - by_sys_q['final'][qid], by_sys_q[clip_focus_mode][qid], qid),
+    target_sys = clip_focus_mode if clip_focus_mode in by_sys_q else ('clip_rerank' if 'clip_rerank' in by_sys_q else 'final')
+    slots_left = max(0, 5 - len(failures))
+    clip_picks: list[tuple[str, str, str]] = []
+    if target_sys != 'final' and 'final' in by_sys_q:
+        clip_regressions = sorted(
+            [
+                qid for qid in remaining
+                if (by_sys_q[target_sys][qid] - by_sys_q['final'][qid]) < -0.05
+                and by_sys_q[target_sys][qid] < 0.70
+            ],
+            key=lambda qid: (by_sys_q[target_sys][qid] - by_sys_q['final'][qid], by_sys_q[target_sys][qid], qid),
         )
-        target_sys = clip_focus_mode
-    else:
-        ranked_clip = sorted(remaining, key=lambda qid: (by_sys_q.get('final', {}).get(qid, 0.0), qid))
-        target_sys = 'final'
+        for qid in clip_regressions[:slots_left]:
+            clip_picks.append((qid, target_sys, f'worst_{target_sys}_minus_final'))
 
-    for qid in ranked_clip[:2]:
-        top_hit = runs[(target_sys, qid)][0].meme_id if runs.get((target_sys, qid)) else None
-        entry = _diagnose_query_failure(
-            qid, queries[qid].query, queries[qid].query_type, target_sys,
-            top_hit, by_query_qrels[qid], traces_by_q.get(qid, {}),
+    picked_qids = used_qids | {qid for qid, _, _ in clip_picks}
+    if len(clip_picks) < slots_left:
+        fallback_sys = 'final' if 'final' in by_sys_q else target_sys
+        fallback_qids = sorted(
+            [qid for qid in queries if qid not in picked_qids],
+            key=lambda qid: (by_sys_q.get(fallback_sys, {}).get(qid, 0.0), qid),
         )
-        entry['selection_reason'] = f'worst_{target_sys}_minus_final' if target_sys != 'final' else 'lowest_final_ndcg'
-        if target_sys != 'final' and 'final' in by_sys_q:
-            entry['delta_vs_final'] = round(by_sys_q[target_sys][qid] - by_sys_q['final'][qid], 6)
+        for qid in fallback_qids[: slots_left - len(clip_picks)]:
+            clip_picks.append((qid, fallback_sys, 'lowest_final_ndcg' if fallback_sys == 'final' else f'lowest_{fallback_sys}_ndcg'))
+
+    for qid, sys_name, reason in clip_picks:
+        top_hit = runs[(sys_name, qid)][0].meme_id if runs.get((sys_name, qid)) else None
+        entry = _diagnose_query_failure(
+            qid, queries[qid].query, queries[qid].query_type, sys_name,
+            top_hit, by_query_qrels[qid], traces_by_q.get(qid, {}),
+            ndcg_at_10=by_sys_q.get(sys_name, {}).get(qid),
+        )
+        entry['selection_reason'] = reason
+        if sys_name != 'final' and 'final' in by_sys_q:
+            entry['delta_vs_final'] = round(by_sys_q[sys_name][qid] - by_sys_q['final'][qid], 6)
+        elif 'bm25' in by_sys_q and sys_name == 'final':
+            entry['delta_final_minus_bm25'] = round(by_sys_q['final'][qid] - by_sys_q['bm25'][qid], 6)
         failures.append(entry)
 
     write_json(out_dir / 'exploratory_clip_deltas.json', exploratory_clip)
@@ -902,9 +943,21 @@ def reproduce_full(config_path: str | Path, prepare_only: bool = False) -> dict:
     config = read_toml(config_path)
     eval_cfg = config['evaluation']
     out_dir = Path(eval_cfg['output'])
+    ivf_summary = benchmark_ivf(
+        config_path,
+        out_dir / 'ivf',
+        nprobes=(1, 2, 4, 8, 16, 32, 64),
+        seed=int(eval_cfg['seed']),
+    )
     test_summary = run_test_suite(config_path, out_dir)
     result = {
         'build': {'documents': build_summary['documents'], 'ivf_clusters': config['ivf']['n_clusters']},
+        'ivf': {
+            'exact_parity_verified_at_nprobe': ivf_summary['exact_parity_verified_at_nprobe'],
+            'chosen_nprobe_on_dev': ivf_summary['chosen_nprobe'],
+            'memory_total_bytes': ivf_summary['memory_bytes']['total_bytes'],
+            'output_dir': str(out_dir / 'ivf'),
+        },
         'test_run': {
             'systems': test_summary['systems'],
             'queries': test_summary['queries'],
