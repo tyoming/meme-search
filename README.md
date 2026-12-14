@@ -51,7 +51,7 @@ OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 python -m meme_search reproduce --config con
 
 - **Основной парный тест (`final` vs `bm25`, 100 000 перестановок, `seed = 20260605`):** `+0.1537` nDCG@10 (`17W / 7T / 0L`), 95% ДИ `[+0.0836, +0.2239]`, `p = 2.00e-5` (значимо; `p_t = 1.49e-4`, `p_W = 1.53e-5`).
 - **IVF-64:** 100% точное совпадение top-10/top-50 с `dense_exact` при `nprobe = 64`; на `nprobe = 32` — ANN Recall@10 `0.9375` (`dev`) / `0.9125` (`test`) при просмотре `59.6%` векторов; память индекса `+2.09%` (`10.92 МБ` vs `10.69 МБ`).
-- Подробный итоговый отчёт: [docs/final-report.md](docs/final-report.md) и технический отчёт [docs/participant-2-report.md](docs/participant-2-report.md). Замеры задержек на CPU: `python -m meme_search latency-bench --config configs/final.toml`.
+- Подробный итоговый отчёт: [docs/final-report.md](docs/final-report.md) и технический отчёт [docs/participant-2-report.md](docs/participant-2-report.md). Замеры задержек на CPU: `python -m meme_search latency-bench --config configs/final.toml`, анализ векторов/сжатия (`PCA`, `SQ8`, `IVF-PQ`), оптимизации моделей и профиля RAM/QPS: `python -m meme_search optimize-bench --config configs/final.toml`.
 
 ## Формулы и границы реализации вручную
 

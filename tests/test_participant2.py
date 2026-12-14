@@ -14,6 +14,13 @@ from meme_search.experiments import finalize_evaluation, select_dev_params
 from meme_search.formats import QUERY_FIELDS, QREL_FIELDS, RUN_FIELDS, write_tsv
 from meme_search.fusion import rrf_fuse, visual_rank_fuse, weighted_minmax_fuse
 from meme_search.ivf import IVFIndex, find_boundary_miss
+from meme_search.optimization import (
+    FlatFP16Index,
+    IVFPQIndex,
+    IVFSQ8Index,
+    PCACompressedIndex,
+    ScalarQuantizedIndex,
+)
 from meme_search.reranker import CrossEncoderReranker
 
 
@@ -103,6 +110,46 @@ class DenseAndIVFTests(unittest.TestCase):
             for i in range(10)
         ]
         self.assertTrue(any(m is not None for m in misses))
+
+    def test_pca_fp16_sq8_and_ivfpq_compression_indexes(self):
+        rng = np.random.default_rng(20260605)
+        raw = normalize_rows(rng.normal(size=(160, 32)).astype(np.float32))
+        ids = [f'm{i:03d}' for i in range(160)]
+        q = normalize_rows((raw[0] + 0.05 * rng.normal(size=32)).astype(np.float32))
+
+        exact = DenseExactIndex(raw, ids)
+        exact_top10 = {h.meme_id for h in exact.search_vector(q, limit=10)}
+        base_vec_bytes = raw.nbytes
+
+        pca = PCACompressedIndex.fit(raw, ids, n_components=16)
+        self.assertEqual(pca.memory_bytes()['vectors_bytes'], base_vec_bytes // 2)
+        pca_top10 = {h.meme_id for h in pca.search_vector(q, limit=10)}
+        self.assertGreaterEqual(len(pca_top10 & exact_top10) / 10.0, 0.5)
+
+        pca_uncentered = PCACompressedIndex.fit(raw, ids, n_components=16, center=False)
+        self.assertEqual(pca_uncentered.memory_bytes()['vectors_bytes'], base_vec_bytes // 2)
+        self.assertGreaterEqual(len({h.meme_id for h in pca_uncentered.search_vector(q, limit=10)} & exact_top10) / 10.0, 0.5)
+
+        fp16 = FlatFP16Index.build(raw, ids)
+        self.assertEqual(fp16.memory_bytes()['vectors_bytes'], base_vec_bytes // 2)
+        self.assertEqual([h.meme_id for h in fp16.search_vector(q, limit=10)], [h.meme_id for h in exact.search_vector(q, limit=10)])
+
+        sq8 = ScalarQuantizedIndex.build(raw, ids)
+        self.assertEqual(sq8.memory_bytes()['vectors_bytes'], base_vec_bytes // 4)
+        sq8_top10 = {h.meme_id for h in sq8.search_vector(q, limit=10)}
+        self.assertGreaterEqual(len(sq8_top10 & exact_top10) / 10.0, 0.9)
+
+        ivf = IVFIndex.build(raw, ids, n_clusters=8, seed=20260605, n_init=3)
+        ivf_sq8 = IVFSQ8Index.from_ivf(ivf, raw)
+        self.assertLess(ivf_sq8.memory_bytes()['total_bytes'], ivf.memory_bytes()['total_bytes'])
+        ivf_sq8_hits, _ = ivf_sq8.search_vector(q, limit=10, nprobe=8)
+        self.assertEqual({h.meme_id for h in ivf_sq8_hits}, sq8_top10)
+
+        ivf_pq = IVFPQIndex.build_from_ivf(ivf, raw, m_subspaces=8, k_centroids=32, seed=20260605, n_init=2)
+        self.assertLess(ivf_pq.memory_bytes()['codes_bytes'], ivf_sq8.memory_bytes()['vectors_bytes'])
+        pq_hits, _ = ivf_pq.search_vector(q, limit=10, nprobe=8)
+        self.assertEqual(len(pq_hits), 10)
+        self.assertEqual(pq_hits[0].meme_id, 'm000')
 
 
 class FusionAndRerankTests(unittest.TestCase):

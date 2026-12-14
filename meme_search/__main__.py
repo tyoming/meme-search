@@ -163,6 +163,12 @@ def cmd_serve(args):
     serve_search(args.config, args.corpus, args.port)
 
 
+def cmd_optimize_bench(args):
+    from .optimization import run_optimization_suite
+
+    print_json(run_optimization_suite(args.config, args.output, seed=args.seed))
+
+
 def parser():
     root = argparse.ArgumentParser(prog='meme_search')
     commands = root.add_subparsers(dest='command', required=True)
@@ -278,6 +284,12 @@ def parser():
     fin.add_argument('--clip-focus', default='clip_rerank')
     fin.add_argument('--output', default='artifacts/final')
     fin.set_defaults(handler=cmd_finalize)
+
+    opt_b = commands.add_parser('optimize-bench', help='run vector analytics, PCA/SQ8/IVF-PQ compression, model optimization, and hardware profile')
+    opt_b.add_argument('--config', default='configs/final.toml')
+    opt_b.add_argument('--output', default='artifacts/benchmarks/optimization')
+    opt_b.add_argument('--seed', type=int, default=20260605)
+    opt_b.set_defaults(handler=cmd_optimize_bench)
 
     return root
 
