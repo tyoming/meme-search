@@ -1,0 +1,83 @@
+.explorer-page { width: min(100% - 64px, 1240px); }
+.explorer-results-header h2 { margin: 0; font-size: 30px; letter-spacing: -.025em; }
+#analysis-status { margin: 6px 0 0; color: var(--muted); }
+#retry-analysis { margin-top: 12px; }
+
+
+.candidate-table {
+  width: 100%;
+  margin-top: 18px;
+  table-layout: fixed;
+  border: 1px solid var(--border);
+  border-spacing: 0;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.candidate-table th, .candidate-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: center;
+}
+
+.candidate-table tr > :first-child { text-align: left; }
+.candidate-table th:first-child { width: 32%; }
+.candidate-table tr:last-child td { border-bottom: 0; }
+
+.candidate-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--background);
+}
+
+.candidate-thumbnail {
+  width: 184px;
+  max-width: 100%;
+  height: 104px;
+  border: 0;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.candidate-thumbnail:hover { box-shadow: 0 0 0 2px var(--accent); }
+
+.rank-tile {
+  display: inline-grid;
+  place-items: center;
+  min-width: 56px;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid #a9aaa3;
+  border-radius: 6px;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.retrieval-ranks { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.explorer-viewer .viewer-header { justify-content: flex-end; }
+
+.viewer-ranks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 24px;
+  margin: 16px 0 0;
+  text-align: center;
+}
+
+.viewer-ranks dt { font-weight: 650; }
+.viewer-ranks dd { margin: 6px 0 0; }
+
+@media (max-width: 959px) {
+  .candidate-thumbnail { width: 112px; height: 76px; }
+}
+
+@media (max-width: 599px) {
+  .explorer-page { width: calc(100% - 32px); }
+  .candidate-table th, .candidate-table td { padding: 6px 3px; }
+  .candidate-table th { font-size: .82rem; overflow-wrap: anywhere; }
+  .rank-tile { min-width: 38px; padding-inline: 3px; }
+}

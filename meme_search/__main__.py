@@ -160,7 +160,7 @@ def cmd_finalize(args):
 def cmd_serve(args):
     from .web import serve_search
 
-    serve_search(args.config, args.corpus, args.port)
+    serve_search(args.config, args.corpus, args.port, explorer=args.command == 'serve-explorer')
 
 
 def cmd_optimize_bench(args):
@@ -194,6 +194,12 @@ def parser():
     web.add_argument('--corpus', help='override the corpus manifest in the config')
     web.add_argument('--port', type=int, default=8000)
     web.set_defaults(handler=cmd_serve)
+
+    explorer = commands.add_parser('serve-explorer', help='start the separate Meme Ranking Explorer website')
+    explorer.add_argument('--config', default='configs/final.toml')
+    explorer.add_argument('--corpus', help='override the corpus manifest in the config')
+    explorer.add_argument('--port', type=int, default=8001)
+    explorer.set_defaults(handler=cmd_serve)
 
     evaluator = argparse.ArgumentParser(add_help=False)
     evaluator.add_argument('--run', action='append', required=True)

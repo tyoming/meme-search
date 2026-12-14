@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meme Ranking Explorer</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/explorer.css">
+  <script type="module" src="/explorer.js"></script>
+</head>
+<body>
+  <main class="page explorer-page">
+    <header class="page-header">
+      <h1>Meme Ranking Explorer</h1>
+    </header>
+
+    <form id="analysis-form" role="search">
+      <div class="search-row">
+        <input id="query" class="query" type="text" aria-label="Search query" aria-describedby="query-message"
+          placeholder="when you fix a bug by accident" autocomplete="off">
+        <button class="search-button" type="submit">Analyze</button>
+      </div>
+      <div class="query-feedback">
+        <span id="query-message" role="alert"></span>
+        <span id="query-count" hidden></span>
+      </div>
+    </form>
+
+    <section class="results" aria-labelledby="candidates-title" hidden>
+      <header class="explorer-results-header">
+        <h2 id="candidates-title">Candidates</h2>
+        <p id="analysis-status" role="status" aria-atomic="true"></p>
+      </header>
+      <button id="retry-analysis" type="button" class="quiet-button" hidden>Try again</button>
+      <table id="candidate-table" class="candidate-table" hidden>
+        <thead>
+          <tr><th scope="col">Meme</th><th scope="col">Retrieval</th><th scope="col">RRF</th><th scope="col">Rerank</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </main>
+
+  <template id="candidate-template">
+    <tr>
+      <td class="candidate-meme"></td>
+      <td><div class="retrieval-ranks"><span class="rank-tile" data-stage="bm25"></span><span class="rank-tile" data-stage="dense_ivf"></span></div></td>
+      <td><span class="rank-tile" data-stage="fused"></span></td>
+      <td><span class="rank-tile" data-stage="reranked"></span></td>
+    </tr>
+  </template>
+
+  <template id="thumbnail-template">
+    <button type="button" class="candidate-thumbnail image-surface">
+      <img alt="">
+      <span class="image-message" hidden>Image unavailable</span>
+    </button>
+  </template>
+
+  <dialog id="meme-viewer" class="viewer explorer-viewer" aria-label="Meme preview">
+    <div class="viewer-header">
+      <button class="quiet-button" id="close-viewer" type="button" autofocus>Close</button>
+    </div>
+    <div class="viewer-content">
+      <div class="image-surface viewer-image">
+        <img alt="">
+        <span class="image-message" hidden>Image unavailable</span>
+      </div>
+      <dl class="viewer-ranks">
+        <div><dt>BM25</dt><dd><span class="rank-tile" data-stage="bm25"></span></dd></div>
+        <div><dt>MiniLM + IVF</dt><dd><span class="rank-tile" data-stage="dense_ivf"></span></dd></div>
+        <div><dt>RRF</dt><dd><span class="rank-tile" data-stage="fused"></span></dd></div>
+        <div><dt>Rerank</dt><dd><span class="rank-tile" data-stage="reranked"></span></dd></div>
+      </dl>
+    </div>
+  </dialog>
+</body>
+</html>
