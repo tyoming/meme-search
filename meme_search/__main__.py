@@ -169,6 +169,12 @@ def cmd_optimize_bench(args):
     print_json(run_optimization_suite(args.config, args.output, seed=args.seed))
 
 
+def cmd_plot_figures(args):
+    from .charts import generate_all_figures
+
+    print_json({'figures': generate_all_figures(args.final_dir, args.opt_dir, args.latency, args.output)})
+
+
 def parser():
     root = argparse.ArgumentParser(prog='meme_search')
     commands = root.add_subparsers(dest='command', required=True)
@@ -296,6 +302,13 @@ def parser():
     opt_b.add_argument('--output', default='artifacts/benchmarks/optimization')
     opt_b.add_argument('--seed', type=int, default=20260605)
     opt_b.set_defaults(handler=cmd_optimize_bench)
+
+    plots = commands.add_parser('plot-figures', help='render PNG summary figures from evaluation and optimization artifacts')
+    plots.add_argument('--final-dir', default='artifacts/final')
+    plots.add_argument('--opt-dir', default='artifacts/benchmarks/optimization')
+    plots.add_argument('--latency', default='artifacts/benchmarks/latency/latency.tsv')
+    plots.add_argument('--output', default='docs/figures')
+    plots.set_defaults(handler=cmd_plot_figures)
 
     return root
 

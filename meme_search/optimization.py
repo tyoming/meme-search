@@ -280,11 +280,13 @@ class IVFPQIndex:
         list_codes: list[np.ndarray],
         list_meme_ids: list[list[str]],
         count: int,
+        list_doc_indices: list[np.ndarray] | None = None,
     ):
         self.centroids = np.ascontiguousarray(centroids, dtype=np.float32)
         self.codebooks = np.ascontiguousarray(codebooks, dtype=np.float32)
         self.list_codes = list_codes
         self.list_meme_ids = list_meme_ids
+        self.list_doc_indices = list_doc_indices
         self.n_clusters, self.dim = self.centroids.shape
         self.m_subspaces, self.k_centroids, self.sub_dim = self.codebooks.shape
         self.count = count
@@ -330,18 +332,17 @@ class IVFPQIndex:
             [ivf_index.meme_ids[int(idx)] for idx in bucket]
             for bucket in ivf_index.lists
         ]
+        list_doc_indices = [np.asarray(bucket, dtype=np.int32) for bucket in ivf_index.lists]
         return cls(
             ivf_index.centroids,
             codebooks,
             list_codes,
             list_ids,
             ivf_index.count,
+            list_doc_indices=list_doc_indices,
         )
 
-    def search_vector(self, query_vector: np.ndarray, limit: int = 10, nprobe: int = 16) -> tuple[list[Match], dict]:
-        if limit <= 0 or self.count == 0:
-            return [], {'centroid_comparisons': 0, 'doc_comparisons': 0}
-        q = validate_query_vector(query_vector, self.dim)
+    def _probe_clusters(self, q: np.ndarray, nprobe: int) -> list[int]:
         probe = max(1, min(int(nprobe), self.n_clusters))
         sq_dists = ((self.centroids - q) ** 2).sum(axis=1)
         if probe == self.n_clusters:
@@ -349,8 +350,13 @@ class IVFPQIndex:
         else:
             cand = np.argpartition(sq_dists, probe - 1)[:probe]
             top_clusters = cand[np.argsort(sq_dists[cand], kind='mergesort')]
+        return [int(c) for c in top_clusters if len(self.list_codes[int(c)]) > 0]
 
-        non_empty = [int(c) for c in top_clusters if len(self.list_codes[int(c)]) > 0]
+    def search_vector(self, query_vector: np.ndarray, limit: int = 10, nprobe: int = 16) -> tuple[list[Match], dict]:
+        if limit <= 0 or self.count == 0:
+            return [], {'centroid_comparisons': 0, 'doc_comparisons': 0}
+        q = validate_query_vector(query_vector, self.dim)
+        non_empty = self._probe_clusters(q, nprobe)
         if not non_empty:
             return [], {'centroid_comparisons': self.n_clusters, 'doc_comparisons': 0}
 
@@ -361,6 +367,43 @@ class IVFPQIndex:
         scores = lut[np.arange(self.m_subspaces), cand_codes].sum(axis=1)
         matches = rank_scored_rows(np.arange(len(cand_ids), dtype=np.int32), scores, cand_ids, limit=limit)
         return matches, {'centroid_comparisons': self.n_clusters, 'doc_comparisons': len(cand_ids)}
+
+    def search_vector_rerank(
+        self,
+        query_vector: np.ndarray,
+        raw_vectors: np.ndarray,
+        limit: int = 10,
+        nprobe: int = 16,
+        rerank_k: int = 100,
+    ) -> tuple[list[Match], dict]:
+        """Retrieve top-`rerank_k` via PQ ADC, then rescore with exact cosine on raw vectors."""
+        if limit <= 0 or self.count == 0:
+            return [], {'centroid_comparisons': 0, 'doc_comparisons': 0, 'rerank_k': 0}
+        if self.list_doc_indices is None:
+            raise ValueError('IVFPQIndex requires list_doc_indices for exact rerank')
+        q = validate_query_vector(query_vector, self.dim)
+        non_empty = self._probe_clusters(q, nprobe)
+        if not non_empty:
+            return [], {'centroid_comparisons': self.n_clusters, 'doc_comparisons': 0, 'rerank_k': 0}
+
+        q_sub = q.reshape(self.m_subspaces, self.sub_dim)
+        lut = np.einsum('mkd,md->mk', self.codebooks, q_sub)
+        cand_codes = np.vstack([self.list_codes[c] for c in non_empty])
+        cand_doc_idx = np.concatenate([self.list_doc_indices[c] for c in non_empty])
+        cand_ids = [mid for c in non_empty for mid in self.list_meme_ids[c]]
+        pq_scores = lut[np.arange(self.m_subspaces), cand_codes].sum(axis=1)
+
+        k_eff = max(limit, min(int(rerank_k), len(cand_ids)))
+        if len(cand_ids) > k_eff:
+            top_pos = np.argpartition(pq_scores, len(cand_ids) - k_eff)[len(cand_ids) - k_eff :]
+        else:
+            top_pos = np.arange(len(cand_ids), dtype=np.int32)
+
+        rerank_doc_idx = cand_doc_idx[top_pos]
+        rerank_ids = [cand_ids[int(pos)] for pos in top_pos.tolist()]
+        exact_scores = raw_vectors[rerank_doc_idx] @ q
+        matches = rank_scored_rows(np.arange(len(rerank_ids), dtype=np.int32), exact_scores, rerank_ids, limit=limit)
+        return matches, {'centroid_comparisons': self.n_clusters, 'doc_comparisons': len(cand_ids), 'rerank_k': len(rerank_ids)}
 
     def memory_bytes(self) -> dict[str, int]:
         codes_b = sum(int(arr.nbytes) for arr in self.list_codes)
@@ -592,6 +635,7 @@ def benchmark_indexing_and_compression(
     ivf_pq_idx = IVFPQIndex.build_from_ivf(ivf_idx, vectors, m_subspaces=16, k_centroids=256, seed=seed)
     ivf_pq_build = ivf_idx.build_seconds + (time.perf_counter() - t0)
 
+    pq_rerank_mem = {'total_bytes': ivf_pq_idx.memory_bytes()['total_bytes'] + int(vectors.nbytes)}
     methods = [
         ('flat_fp32', 0.0, {'vectors_bytes': vectors.nbytes, 'total_bytes': base_bytes}, lambda qv: exact_idx.search_vector(qv, limit=50)),
         ('flat_fp16', fp16_build, fp16_idx.memory_bytes(), lambda qv: fp16_idx.search_vector(qv, limit=50)),
@@ -605,6 +649,9 @@ def benchmark_indexing_and_compression(
         ('ivf64_pq16_np16', ivf_pq_build, ivf_pq_idx.memory_bytes(), lambda qv: ivf_pq_idx.search_vector(qv, limit=50, nprobe=16)[0]),
         ('ivf64_pq16_np32', ivf_pq_build, ivf_pq_idx.memory_bytes(), lambda qv: ivf_pq_idx.search_vector(qv, limit=50, nprobe=32)[0]),
         ('ivf64_pq16_np64', ivf_pq_build, ivf_pq_idx.memory_bytes(), lambda qv: ivf_pq_idx.search_vector(qv, limit=50, nprobe=64)[0]),
+        ('ivf64_pq16_rerank100_np16', ivf_pq_build, pq_rerank_mem, lambda qv: ivf_pq_idx.search_vector_rerank(qv, vectors, limit=50, nprobe=16, rerank_k=100)[0]),
+        ('ivf64_pq16_rerank100_np32', ivf_pq_build, pq_rerank_mem, lambda qv: ivf_pq_idx.search_vector_rerank(qv, vectors, limit=50, nprobe=32, rerank_k=100)[0]),
+        ('pq16_rerank100_np64', ivf_pq_build, pq_rerank_mem, lambda qv: ivf_pq_idx.search_vector_rerank(qv, vectors, limit=50, nprobe=64, rerank_k=100)[0]),
     ]
 
     timings: dict[str, list[float]] = {name: [] for name, _, _, _ in methods}
@@ -629,6 +676,7 @@ def benchmark_indexing_and_compression(
         'ivf64': 384 * 4 + 4,
         'ivf64_sq8': 384 * 1 + 4,
         'ivf64_pq16': 16 + 4,
+        'pq_rerank': 384 * 4 + 16 + 4,
     }
 
     rows = []
@@ -642,7 +690,10 @@ def benchmark_indexing_and_compression(
         obs = timings[name]
         p50 = _percentile(obs, 50)
         mean_ms = mean(obs)
-        b_key = 'ivf64_pq16' if 'pq16' in name else ('ivf64_sq8' if 'ivf64_sq8' in name else ('ivf64' if 'ivf64' in name else name))
+        b_key = (
+            'pq_rerank' if 'rerank100' in name
+            else ('ivf64_pq16' if 'pq16' in name else ('ivf64_sq8' if 'ivf64_sq8' in name else ('ivf64' if 'ivf64' in name else name)))
+        )
         proj_500k_mb = round((500_000 * bytes_per_doc_vec[b_key] + 2_000_000) / (1024 ** 2), 1)
         rows.append({
             'method': name,
@@ -1000,16 +1051,100 @@ def benchmark_hardware_profile(
     return {'modes': rows, 'disk_mb': disk_bytes, 'scaling_500k': scaling_500k}
 
 
+def benchmark_branch_ablations(config_path: str | Path, output_dir: str | Path) -> list[dict]:
+    """Evaluate single-branch + CE (without BM25 / without Dense) and CE depth 10/20/50 ablations on dev & test."""
+    config = read_toml(config_path)
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    engine = SearchEngine.from_config(config_path)
+    all_queries = load_queries(config['evaluation']['queries'])
+    reranker = engine._get_reranker()
+    branch_depth = int(config['fusion'].get('branch_depth', 50))
+
+    split_specs = []
+    dev_qrels = Path('data/eval/qrels_dev_full.tsv')
+    if dev_qrels.is_file():
+        split_specs.append(('dev', dev_qrels))
+    test_qrels = Path(config['evaluation']['qrels'])
+    if test_qrels.is_file():
+        split_specs.append(('test', test_qrels))
+
+    rows = []
+    for split_name, qrels_path in split_specs:
+        split_q = select_queries(all_queries, split_name)
+        qids = list(split_q.keys())
+        qrels_raw = load_qrels(qrels_path)
+        qrels_by_q: dict[str, dict[str, int]] = defaultdict(dict)
+        for (qid, mid), grade in qrels_raw.items():
+            qrels_by_q[qid][mid] = grade
+
+        runs_by_cfg: dict[str, dict[str, list[Match]]] = defaultdict(dict)
+        for qid in qids:
+            qtext = split_q[qid].query
+            bm25_hits = engine.search(qtext, mode='bm25', limit=branch_depth)
+            dense_hits = engine.search(qtext, mode='dense_exact', limit=branch_depth)
+            bm25_ce, _ = reranker.rerank(qtext, bm25_hits, engine.documents, prefix_depth=20, limit=50, use_cache=True)
+            dense_ce, _ = reranker.rerank(qtext, dense_hits, engine.documents, prefix_depth=20, limit=50, use_cache=True)
+
+            runs_by_cfg['bm25'][qid] = bm25_hits
+            runs_by_cfg['bm25_ce_no_dense'][qid] = bm25_ce
+            runs_by_cfg['dense_exact'][qid] = dense_hits
+            runs_by_cfg['dense_ce_no_bm25'][qid] = dense_ce
+            runs_by_cfg['hybrid_rrf_no_ce'][qid] = engine.search(qtext, mode='hybrid_rrf', limit=50)
+            runs_by_cfg['final_depth10'][qid] = engine.search_with_trace(qtext, mode='final', limit=50, rerank_depth=10).matches
+            runs_by_cfg['final_depth20'][qid] = engine.search_with_trace(qtext, mode='final', limit=50, rerank_depth=20).matches
+            runs_by_cfg['final_depth50'][qid] = engine.search_with_trace(qtext, mode='final', limit=50, rerank_depth=50).matches
+
+        for cfg_name in (
+            'bm25',
+            'bm25_ce_no_dense',
+            'dense_exact',
+            'dense_ce_no_bm25',
+            'hybrid_rrf_no_ce',
+            'final_depth10',
+            'final_depth20',
+            'final_depth50',
+        ):
+            per_q = {}
+            judged_total = 0
+            possible_total = 0
+            for qid in qids:
+                hits = runs_by_cfg[cfg_name][qid]
+                res = score_ranking(hits, qrels_by_q.get(qid, {}), 50)
+                per_q[qid] = res
+                judged_total += res[4]
+                possible_total += min(len(hits), 10)
+            q_scores = [per_q[qid][0] for qid in qids if split_q[qid].query_type == 'quote']
+            s_scores = [per_q[qid][0] for qid in qids if split_q[qid].query_type == 'situation']
+            rows.append({
+                'split': split_name,
+                'config': cfg_name,
+                'queries': len(qids),
+                'ndcg_at_10': round(mean(per_q[qid][0] for qid in qids), 6),
+                'map': round(mean(per_q[qid][1] for qid in qids), 6),
+                'mrr': round(mean(per_q[qid][2] for qid in qids), 6),
+                'quote_ndcg_at_10': round(mean(q_scores) if q_scores else 0.0, 6),
+                'situation_ndcg_at_10': round(mean(s_scores) if s_scores else 0.0, 6),
+                'judged_top10': judged_total,
+                'top10_total': possible_total,
+            })
+
+    fields = tuple(rows[0].keys())
+    write_tsv(out_dir / 'branch_ablations.tsv', fields, ([r[k] for k in fields] for r in rows))
+    return rows
+
+
 def run_optimization_suite(
     config_path: str | Path,
     output_dir: str | Path = 'artifacts/benchmarks/optimization',
     seed: int = 20260605,
 ) -> dict:
-    """Run all Iteration 4 benchmarks (SVD/PCA, SQ8/IVF-PQ, model optimization, hardware profile)."""
+    """Run all Iteration 4 benchmarks (SVD/PCA, SQ8/IVF-PQ+rerank, branch ablations, model opt, hardware)."""
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     vec_pca = analyze_and_compress_vectors(config_path, out_dir, seed=seed)
     idx_cmp = benchmark_indexing_and_compression(config_path, out_dir, seed=seed)
+    branch_abl = benchmark_branch_ablations(config_path, out_dir)
     model_opt = benchmark_model_optimization(config_path, out_dir, seed=seed)
     hw_prof = benchmark_hardware_profile(config_path, out_dir)
 
@@ -1018,6 +1153,7 @@ def run_optimization_suite(
         'vector_analytics': vec_pca['spectrum'],
         'pca_compression': vec_pca['pca_rows'],
         'index_compression': idx_cmp,
+        'branch_ablations': branch_abl,
         'model_optimization': model_opt,
         'hardware_profile': hw_prof,
     }

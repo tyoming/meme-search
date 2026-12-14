@@ -150,6 +150,37 @@ class DenseAndIVFTests(unittest.TestCase):
         pq_hits, _ = ivf_pq.search_vector(q, limit=10, nprobe=8)
         self.assertEqual(len(pq_hits), 10)
         self.assertEqual(pq_hits[0].meme_id, 'm000')
+        pq_rerank_hits, r_stats = ivf_pq.search_vector_rerank(q, raw, limit=10, nprobe=8, rerank_k=40)
+        self.assertEqual(len(pq_rerank_hits), 10)
+        self.assertGreaterEqual(
+            len({h.meme_id for h in pq_rerank_hits} & exact_top10),
+            len({h.meme_id for h in pq_hits} & exact_top10),
+        )
+        self.assertEqual(r_stats['rerank_k'], 40)
+
+    def test_chart_generation_smoke(self):
+        from meme_search.charts import plot_vector_spectrum
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            analytics = root / 'vector_analytics.json'
+            analytics.write_text(json.dumps({
+                'minilm_384d': {'effective_rank': 200.0, 'mean_vector_norm': 0.33, 'cumulative_variance_ratio': {'64': 0.55, '128': 0.76, '384': 1.0}},
+                'clip_b_512d': {'effective_rank': 220.0, 'mean_vector_norm': 0.67, 'cumulative_variance_ratio': {'64': 0.56, '128': 0.71, '512': 1.0}},
+            }), encoding='utf-8')
+            pca_tsv = root / 'pca.tsv'
+            write_tsv(
+                pca_tsv,
+                ('space', 'projection', 'target_dim', 'energy_retained', 'vectors_bytes', 'total_bytes', 'vector_compression_ratio', 'ann_recall_at_10', 'ndcg_at_10', 'judged_top10', 'top10_total', 'p50_ms'),
+                [
+                    ('minilm_384d', 'centered_pca', 64, 0.55, 100, 110, 6.0, 0.47, 0.30, 10, 20, 0.1),
+                    ('minilm_384d', 'exact', 384, 1.0, 600, 610, 1.0, 1.0, 0.51, 20, 20, 0.1),
+                    ('clip_b_512d', 'uncentered_svd', 64, 0.75, 100, 110, 8.0, 0.17, 0.17, 5, 20, 0.1),
+                    ('clip_b_512d', 'exact', 512, 1.0, 800, 810, 1.0, 1.0, 0.56, 20, 20, 0.1),
+                ],
+            )
+            out_img = plot_vector_spectrum(analytics, pca_tsv, root / 'vec.png')
+            self.assertTrue(out_img.is_file() and out_img.stat().st_size > 1000)
 
 
 class FusionAndRerankTests(unittest.TestCase):
