@@ -4,18 +4,13 @@
 
 ---
 
-## 1. Какие пулы осталось разметить
+## 1. Статус разметки пулов
 
-`data/eval/qrels_dev.tsv` (301 пара) и `artifacts/final/ratings_new.tsv` (485 пар для первого прогона `0.50 / A`) уже размечены. После формального выбора на `dev` параметров **`bm25_weight = 0.25`** и **CLIP Вариант `B`** и перевыгрузки `artifacts/final/runs.tsv` осталось доразметить только **дельту новых пар** (4 текстовые системы `bm25`, `dense_exact`, `hybrid_rrf`, `final` уже покрыты на 100%):
+Обязательные пулы `dev` и `test` полностью размечены и объединены в итоговые файлы (0 конфликтов, 0 пропусков top-10):
+- [`data/eval/qrels_dev_full.tsv`](../data/eval/qrels_dev_full.tsv) — **305** пар `dev` (`qrels_dev.tsv` `301` + `ratings_dev_delta_clip_b.tsv` `4`).
+- [`data/eval/qrels.tsv`](../data/eval/qrels.tsv) — **868** пар `test` (`qrels_cp2.tsv` `240` + `ratings_new.tsv` `485` + `ratings_delta_v2.tsv` `143`), полное покрытие всех 9 систем на `test`.
 
-| Приоритет | Файл | Пар | Назначение |
-| :---: | --- | ---: | --- |
-| **1** | [`pool_test_delta_v2.tsv`](../data/eval/pools/pool_test_delta_v2.tsv) | **143** | **Главная дельта `test`** (недостающие пары для `final_weighted=0.25` и `clip_*` на Варианте B сверх `qrels_cp2 + ratings_new`). |
-| **2** | [`pool_dev_delta_clip_b.tsv`](../data/eval/pools/pool_dev_delta_clip_b.tsv) | **4** | Недостающие пары на `dev` для перепроверки `clip_candidates/rerank/both` при Варианте B. |
-| *Опц.* | [`pool_test_recheck_10pct.tsv`](../data/eval/pools/pool_test_recheck_10pct.tsv) | **72** | Стратифицированная 10% слепая сверка по `test`. |
-| *Опц.* | [`pool_visual_diag.tsv`](../data/eval/pools/pool_visual_diag.tsv) | **265** | Диагностический визуальный срез по 8 новым сценам из [`queries_visual_diag.tsv`](../data/eval/queries_visual_diag.tsv). |
-
-*(Полные актуальные пулы `pool_test_new.tsv` (500) и `pool_test_blind_all.tsv` (740) под `0.25 / B` также сохранены в [`data/eval/pools/`](../data/eval/pools/).)*
+При желании дополнительно остаётся только опциональный диагностический срез [`data/eval/pools/pool_visual_diag.tsv`](../data/eval/pools/pool_visual_diag.tsv) (**265** пар, 8 сцен из [`queries_visual_diag.tsv`](../data/eval/queries_visual_diag.tsv)) и 10% сверка [`pool_test_recheck_10pct.tsv`](../data/eval/pools/pool_test_recheck_10pct.tsv) (**72** пары).
 
 ---
 
