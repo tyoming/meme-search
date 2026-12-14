@@ -139,42 +139,65 @@
 
 Все режимы укладываются в `< 215 ms` на `p95` (`< 150 ms` для `final`) без кэша, что полностью комфортно для интерактивного демо.
 
-### 4.4. Происхождение кандидатов, ничьи CE и диагностика CLIP
+### 4.4. Настройка на `dev` (`301` пара, `8` запросов) и заморозка `configs/final.toml`
 
-- **Происхождение кандидатов на `test` (`24` запроса, `artifacts/final/test_summary.json`):**
-  - В среднем `39.17` из 50 мемов `clip_image` на цитатах и `41.17` из 50 на ситуациях отсутствуют в объединённой текстовой выборке BM25∪IVF top-50.
-  - Через 3-ветвевой RRF (`clip_candidates`) в top-20 попадают `56` новых мемов от CLIP (`34` на цитатах, `22` на ситуациях), но cross-encoder по надписям пропускает в top-10 `clip_candidates` лишь `4` из них (`q06/image_2551.jpg`, `q09/image_1549.png`, `q23/image_4630.jpg`, `q24/image_5994.png`).
-  - Когда визуальный сигнал участвует и на этапе реранкинга (`clip_both`), в top-10 проходят уже `35` новых мемов вне текстового пула (`21` на цитатах, `14` на ситуациях), а `clip_rerank` обновляет в среднем `2` позиции из 10 относительно `final` (`mean overlap = 8.0`).
-- **Визуальная диагностика (`8` запросов `queries_visual_diag.tsv`):** `21` новый кандидат в top-20, `1` в top-10 `clip_candidates` и `13` в top-10 `clip_both` (пул `artifacts/visual_diag/pool_visual_diag.tsv` — `265` пар).
-- **Диагностика cross-encoder на `test` (`final`):** ничьи внутри top-20 встретились на `5` из `24` запросов (`5` ничьих всего), из них на `2` запросах ничья пересекает границу top-10; cross-encoder переставляет в среднем `8.54` позиций в top-10.
-- **Отрицательный контроль на `dev` (`clip_rerank_shuffled`, `seed=20260605`):** при случайном перемешивании соответствия картинка↔ID внутри префикса точное совпадение позиций top-10 с `final` упало до `0–4` (`0` на 5 из 8 запросов), а с `clip_rerank` — до `0–3` (`0` на 5 из 8 запросов).
-- **CLIP A vs B и экстремальные аспекты:** `379` из `6 962` мемов имеют `w/h ∉ [0.55, 1.80]` (самые широкие до `4.324`, самые высокие до `0.334`). На `d08` (`"when your dog looks guilty after chewing your shoes"`) центр-кроп A не поднимает в top-5 `image_1764.jpg` (*«When your dog has something in it's mouth...»*), тогда как Вариант B выводит его на 2-е место.
+По разметке [`data/eval/qrels_dev.tsv`](../data/eval/qrels_dev.tsv) (`301` пара: `{0: 212, 1: 82, 2: 7}`) выполнена команда `select-dev` ([`artifacts/dev/selection/dev_selection.json`](../artifacts/dev/selection/dev_selection.json)):
+
+| Группа / система на `dev` | nDCG@10 | MAP | MRR | Решение / вывод |
+| --- | ---: | ---: | ---: | --- |
+| **`final_weighted_025`** (`0.25 BM25 + 0.75 IVF`) | **0.7138** | 0.3854 | 0.4375 | Выбран `bm25_weight = 0.25` (`> 0.50`: `0.6796`, `> 0.75`: `0.6642`) |
+| `final_depth50` (CE 50, `178.8 мс`) | 0.6981 | 0.3854 | 0.4375 | Лишь `+0.0078` к глубине 20 при удвоении задержки |
+| **`final`** (CE 20, `89.2 мс`) | **0.6903** | 0.3854 | 0.4375 | Зафиксирована глубина `prefix_depth = 20` (`depth10 = 0.6256`) |
+| `clip_candidates` (на варианте A) | 0.6832 | 0.3909 | 0.4375 | Ниже `final` на `dev` |
+| `clip_rerank` (на варианте A) | 0.6537 | 0.3229 | 0.3542 | Ниже `final` на `dev` |
+| `clip_both` (на варианте A) | 0.6152 | 0.3254 | 0.3542 | Ниже `final` на `dev` |
+| `hybrid_rrf` / `hybrid_rrf_exact` | 0.6141 | 0.3833 | 0.5000 | Полное совпадение (`nprobe=64`) |
+| `bm25` | 0.5564 | 0.3194 | 0.3889 | Бейзлайн |
+| `dense_exact` / `dense_ivf` | 0.5542 | 0.3616 | 0.4375 | Полное совпадение (`nprobe=64`) |
+| `clip_rerank_shuffled` *(отриц. контроль)* | **0.5021** | 0.1307 | 0.1533 | Падение на `-0.1516` относительно `clip_rerank` — контроль пройден |
+| **`clip_image_b`** *(pad `(123, 117, 104)`)* | **0.4870** | 0.1583 | 0.1917 | Выбран `clip.variant = "B"` (`+0.0505` над A) |
+| `clip_image_a` *(center crop)* | 0.4365 | 0.1825 | 0.1929 | Проигрывает паддингу B |
+
+- **Итог заморозки конфига ([`configs/final.toml`](../configs/final.toml)):** `nprobe = 64`, `bm25_weight = 0.25`, `clip.variant = "B"`, `prefix_depth = 20`; для UI демо по правилу `dev` оставлен текстовый режим `final` (`chosen_clip_mode_for_demo = "final_text_only"`).
+- **Что уже подтверждено на `test` для 4 неизменных текстовых систем (`725` пар `qrels_cp2 + ratings_new`, 0 пропусков):**
+  - `bm25`: `nDCG@10 = 0.498930`, `MAP = 0.385130`, `MRR = 0.441368`
+  - `dense_exact`: `nDCG@10 = 0.526233`, `MAP = 0.304328`, `MRR = 0.389099`
+  - `hybrid_rrf`: `nDCG@10 = 0.557914`, `MAP = 0.381836`, `MRR = 0.476866`
+  - `final`: `nDCG@10 = 0.659901`, `MAP = 0.477541`, `MRR = 0.550050` (`final vs bm25`: `+0.1610`, 17W/7T/0L, `p = 2.00e-5`).
+
+### 4.5. Происхождение кандидатов (после заморозки Варианта B) и диагностика CLIP
+
+- **Происхождение кандидатов на `test` (`24` запроса, `configs/final.toml` с CLIP B, `artifacts/final/test_summary.json`):**
+  - Через 3-ветвевой RRF (`clip_candidates`) в top-20 попадают `52` новых мема от CLIP, из них cross-encoder пропускает в top-10 `5` мемов; в `clip_both` в top-10 проходят `28` новых мемов вне текстового пула.
+- **Визуальная диагностика (`8` запросов `queries_visual_diag.tsv`):** `21` новый кандидат в top-20, `2` в top-10 `clip_candidates` и `13` в top-10 `clip_both` (пул `data/eval/pools/pool_visual_diag.tsv` — `265` пар).
+- **Отрицательный контроль на `dev` (`clip_rerank_shuffled` при Варианте B, `seed=20260605`):** при перемешивании картинок внутри префикса точное совпадение позиций top-10 с `final` составляет `0–3` (`0` на 4 из 8 запросов), а с `clip_rerank` — `0–1` (`0` на 4 из 8 запросов).
+- **CLIP A vs B и экстремальные аспекты:** `379` из `6 962` мемов имеют `w/h ∉ [0.55, 1.80]` (самые широкие до `4.324`, самые высокие до `0.334`). На `d08` (*«when your dog looks guilty after chewing your shoes»*) центр-кроп A не поднимает в top-5 `image_1764.jpg` (*«When your dog has something in it's mouth...»*), тогда как Вариант B выводит его на 2-е место.
 
 ---
 
-## 5. Выгруженные пулы и команды для разметки и финализации
+## 5. Выгруженные пулы и команды для доразметки дельты и финализации
 
-Подробные правила оценки 0–2, калибровочные примеры и требования к разметке мультимодальным агентом / через веб-интерфейс вынесены в [`docs/labeling-guide.md`](labeling-guide.md). Все готовые пулы сохранены в [`data/eval/pools/`](../data/eval/pools/), чтобы разметку можно было запускать без нейронных пакетов.
+Подробные правила оценки 0–2 и требования к разметке вынесены в [`docs/labeling-guide.md`](labeling-guide.md). Все готовые пулы сохранены в [`data/eval/pools/`](../data/eval/pools/).
 
-Все выдачи проверены: 0 пустых выдач по всем режимам, ранги 1..50 последовательны, дубликатов `meme_id` нет.
+После перевыгрузки `test` и `dev_v2` с выбранными на `dev` параметрами (`bm25_weight = 0.25`, `clip.variant = "B"`) все 4 текстовые системы (`bm25`, `dense_exact`, `hybrid_rrf`, `final`) уже имеют **0 неразмеченных пар** на `725` оценках (`qrels_cp2.tsv` + `ratings_new.tsv`). Осталось доразметить только **дельту новых пар** для обновлённых `final_weighted (0.25)` и `clip_* (B)`:
 
-| Назначение | Файл | Пар для разметки |
+| Назначение | Файл | Пар |
 | --- | --- | ---: |
-| Настройка `dev` (17 вариантов, 8 запросов) | [`data/eval/pools/pool_dev.tsv`](../data/eval/pools/pool_dev.tsv) | **301** |
-| `test`, только новые пары (сверх 240 из `qrels_cp2.tsv`, все 9 систем) | [`data/eval/pools/pool_test_new.tsv`](../data/eval/pools/pool_test_new.tsv) | **485** |
-| `test`, полный слепой пул по всем 9 системам | [`data/eval/pools/pool_test_blind_all.tsv`](../data/eval/pools/pool_test_blind_all.tsv) | **725** |
+| **Дельта `test` (главный приоритет: `final_weighted=17`, `clip_rerank=2`, `clip_candidates=11`, `clip_both=29`, `clip_image=115`)** | [`data/eval/pools/pool_test_delta_v2.tsv`](../data/eval/pools/pool_test_delta_v2.tsv) | **143** |
+| **Дельта `dev` (только для перепроверки `clip_candidates/rerank/both` на Варианте B)** | [`data/eval/pools/pool_dev_delta_clip_b.tsv`](../data/eval/pools/pool_dev_delta_clip_b.tsv) | **4** |
+| `test`, все новые пары сверх `qrels_cp2.tsv` (актуализировано под `0.25 / B`) | [`data/eval/pools/pool_test_new.tsv`](../data/eval/pools/pool_test_new.tsv) | **500** |
+| `test`, полный слепой пул по всем 9 системам (`0.25 / B`) | [`data/eval/pools/pool_test_blind_all.tsv`](../data/eval/pools/pool_test_blind_all.tsv) | **740** |
 | `test`, стратифицированная 10% сверка (`seed=20260605`) | [`data/eval/pools/pool_test_recheck_10pct.tsv`](../data/eval/pools/pool_test_recheck_10pct.tsv) | **72** |
-| Визуальная диагностика (8 сцен `visual_diag`) | [`data/eval/pools/pool_visual_diag.tsv`](../data/eval/pools/pool_visual_diag.tsv) | **265** |
+| Визуальная диагностика (8 сцен `visual_diag`, CLIP B) | [`data/eval/pools/pool_visual_diag.tsv`](../data/eval/pools/pool_visual_diag.tsv) | **265** |
 
-### Порядок действий после разметки
+### Порядок действий после доразметки дельты
 
 ```bash
-# 1. Выбор параметров на dev (после разметки pool_dev.tsv -> data/eval/qrels_dev.tsv)
-python -m meme_search select-dev --runs artifacts/dev/runs_dev.tsv --qrels data/eval/qrels_dev.tsv --output artifacts/dev/selection
+# 1. Сборка итогового data/eval/qrels.tsv (725 + 143 = 868 пар)
+python -m meme_search merge-qrels \
+  data/eval/qrels_cp2.tsv artifacts/final/ratings_new.tsv artifacts/final/ratings_delta_v2.tsv \
+  --output data/eval/qrels.tsv
 
-# 2. Сборка итогового data/eval/qrels.tsv из проверенного CP2 и новых оценок (pool_test_new.tsv -> ratings_new.tsv)
-python -m meme_search merge-qrels data/eval/qrels_cp2_verified.tsv artifacts/final/ratings_new.tsv --output data/eval/qrels.tsv
-
-# 3. Итоговые метрики 9 систем, тесты значимости и трассы 5 провалов
+# 2. Итоговые метрики 9 систем, тесты значимости и трассы 5 провалов
 python -m meme_search finalize --run artifacts/final/runs.tsv --qrels data/eval/qrels.tsv --output artifacts/final
 ```
