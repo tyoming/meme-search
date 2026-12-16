@@ -3,11 +3,9 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
-/.idea/
-/.vscode/
-/.agents/
-/.aws/
-/.codex/
+/.*/
+!/.github/
+!/.devcontainer/
 /*.ipynb
 /*.pdf
 /depth_sweep.png

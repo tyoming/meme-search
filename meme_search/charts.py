@@ -471,7 +471,7 @@ def generate_all_figures(
     final_dir: str | Path = 'artifacts/final',
     opt_dir: str | Path = 'artifacts/benchmarks/optimization',
     latency_path: str | Path = 'artifacts/benchmarks/latency/latency.tsv',
-    output_dir: str | Path = 'docs/figures',
+    output_dir: str | Path = 'artifacts/figures',
 ) -> list[str]:
     """Generate all 5 project figures into `output_dir` and return generated file paths."""
     final_root = Path(final_dir)
@@ -480,10 +480,10 @@ def generate_all_figures(
     out_root.mkdir(parents=True, exist_ok=True)
 
     generated = [
-        str(plot_ranking_metrics(final_root / 'metrics_summary.tsv', final_root / 'metrics_by_type.tsv', out_root / 'ranking_metrics.png')),
-        str(plot_ann_tradeoff(final_root / 'ivf/ivf_test.tsv', opt_root / 'index_compression.tsv', out_root / 'ann_tradeoff.png')),
-        str(plot_rerank_depth_tradeoff(opt_root / 'branch_ablations.tsv', Path(latency_path), out_root / 'rerank_depth_tradeoff.png')),
-        str(plot_pareto_efficiency(final_root / 'metrics_summary.tsv', opt_root / 'hardware_profile.tsv', opt_root / 'model_optimization.tsv', out_root / 'pareto_efficiency.png')),
-        str(plot_vector_spectrum(opt_root / 'vector_analytics.json', opt_root / 'pca_compression.tsv', out_root / 'vector_spectrum.png')),
+        str(plot_ranking_metrics(final_root / 'metrics_summary.tsv', final_root / 'metrics_by_type.tsv', out_root / 'ranking.png')),
+        str(plot_ann_tradeoff(final_root / 'ivf/ivf_test.tsv', opt_root / 'index_compression.tsv', out_root / 'ann.png')),
+        str(plot_rerank_depth_tradeoff(opt_root / 'branch_ablations.tsv', Path(latency_path), out_root / 'rerank_depth.png')),
+        str(plot_pareto_efficiency(final_root / 'metrics_summary.tsv', opt_root / 'hardware_profile.tsv', opt_root / 'model_optimization.tsv', out_root / 'pareto.png')),
+        str(plot_vector_spectrum(opt_root / 'vector_analytics.json', opt_root / 'pca_compression.tsv', out_root / 'spectrum.png')),
     ]
     return generated

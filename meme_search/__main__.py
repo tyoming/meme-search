@@ -307,7 +307,7 @@ def parser():
     plots.add_argument('--final-dir', default='artifacts/final')
     plots.add_argument('--opt-dir', default='artifacts/benchmarks/optimization')
     plots.add_argument('--latency', default='artifacts/benchmarks/latency/latency.tsv')
-    plots.add_argument('--output', default='docs/figures')
+    plots.add_argument('--output', default='artifacts/figures')
     plots.set_defaults(handler=cmd_plot_figures)
 
     return root
