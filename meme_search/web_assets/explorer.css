@@ -21,7 +21,7 @@
 }
 
 .candidate-table tr > :first-child { text-align: left; }
-.candidate-table th:first-child { width: 32%; }
+.candidate-table th:first-child { width: 29%; }
 .candidate-table tr:last-child td { border-bottom: 0; }
 
 .candidate-table thead th {
@@ -56,20 +56,24 @@
   font-weight: 650;
 }
 
-.retrieval-ranks { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.rank-stack { display: flex; flex-direction: column; align-items: center; gap: 5px; }
 .explorer-viewer .viewer-header { justify-content: flex-end; }
+.explorer-viewer .viewer-image img { max-height: min(54dvh, 580px); }
 
 .viewer-ranks {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px 24px;
+  display: grid;
+  grid-template-columns: 1.35fr .75fr 1.35fr .75fr;
+  gap: 12px;
   margin: 16px 0 0;
-  text-align: center;
+  align-items: start;
 }
 
-.viewer-ranks dt { font-weight: 650; }
-.viewer-ranks dd { margin: 6px 0 0; }
+.viewer-ranks > div { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.viewer-ranks h2 { margin: 0 0 8px; font-size: 1rem; }
+.viewer-ranks dl { display: grid; gap: 5px; margin: 0; }
+.viewer-ranks dl > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.viewer-ranks dt { font-size: .875rem; }
+.viewer-ranks dd { margin: 0; }
 
 @media (max-width: 959px) {
   .candidate-thumbnail { width: 112px; height: 76px; }
@@ -80,4 +84,6 @@
   .candidate-table th, .candidate-table td { padding: 6px 3px; }
   .candidate-table th { font-size: .82rem; overflow-wrap: anywhere; }
   .rank-tile { min-width: 38px; padding-inline: 3px; }
+  .viewer-ranks { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .viewer-ranks > div { padding-inline: 8px; }
 }

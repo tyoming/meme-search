@@ -18,7 +18,7 @@ from .fusion import rrf_fuse, visual_rank_fuse, weighted_minmax_fuse
 from .ivf import IVFIndex, build_or_load_ivf
 from .reranker import CROSS_ENCODER_MODEL_ID, CROSS_ENCODER_REVISION, CrossEncoderReranker
 
-UI_MODES = ('bm25', 'dense_exact', 'hybrid_rrf', 'final')
+UI_MODES = ('bm25', 'final', 'clip_both')
 MAIN_RUN_MODES = ('bm25', 'dense_exact', 'hybrid_rrf', 'final', 'final_weighted')
 CLIP_RUN_MODES = ('clip_image', 'clip_candidates', 'clip_rerank', 'clip_both')
 ALL_MODES = (

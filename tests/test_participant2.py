@@ -22,6 +22,7 @@ from meme_search.optimization import (
     ScalarQuantizedIndex,
 )
 from meme_search.reranker import CrossEncoderReranker
+from meme_search.ranking_explorer import candidate_rows
 
 
 class MockMiniLMEncoder:
@@ -304,6 +305,36 @@ class EngineAndWorkflowTests(unittest.TestCase):
             shuf1 = engine.search('alpha meme', mode='clip_rerank_shuffled', limit=10)
             shuf2 = engine.search('alpha meme', mode='clip_rerank_shuffled', limit=10)
             self.assertEqual(shuf1, shuf2)
+
+    def test_explorer_reports_clip_branch_and_only_ranks_scored_prefix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = self._make_mock_engine(Path(tmp))
+            trace = engine.search_with_trace('alpha meme', mode='clip_both', limit=12)
+            rows = candidate_rows(trace, rrf_k=60)
+
+        expected_candidates = {
+            hit.meme_id
+            for stage in ('bm25', 'dense_ivf', 'clip_image')
+            for hit in trace.stages[stage]
+        }
+        self.assertEqual({row['meme_id'] for row in rows}, expected_candidates)
+        self.assertEqual([row['meme_id'] for row in rows[:12]], [hit.meme_id for hit in trace.matches])
+
+        ranks_by_id = {row['meme_id']: row['ranks'] for row in rows}
+        for hit in trace.stages['clip_image']:
+            self.assertEqual(ranks_by_id[hit.meme_id]['clip_image'], hit.rank)
+        self.assertEqual(sorted(ranks['fused'] for ranks in ranks_by_id.values()), list(range(1, len(rows) + 1)))
+        for stage in ('reranked', 'clip_reranked', 'final_rrf'):
+            rerank_ranks = sorted(ranks[stage] for ranks in ranks_by_id.values() if ranks[stage] is not None)
+            self.assertEqual(rerank_ranks, list(range(1, 11)))
+        for hit in trace.stages['visual_reranked'][10:]:
+            ranks = ranks_by_id[hit.meme_id]
+            self.assertIsNone(ranks['final_rrf'])
+            self.assertIsNone(ranks['reranked'])
+            self.assertIsNone(ranks['clip_reranked'])
+        for row in rows[len(trace.stages['fused']):]:
+            self.assertGreater(row['ranks']['fused'], len(trace.stages['fused']))
+            self.assertIsNone(row['ranks']['final_rrf'])
 
     def test_lazy_imports_for_bm25_only(self):
         code = (

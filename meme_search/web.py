@@ -116,7 +116,7 @@ def create_server(engine, port=8000, *, explorer=False):
             try:
                 query, mode = self.read_query()
                 if explorer:
-                    mode = 'final'
+                    mode = 'clip_both'
             except (ValueError, TimeoutError) as error:
                 self.send_json({'error': str(error)}, status=400)
                 return

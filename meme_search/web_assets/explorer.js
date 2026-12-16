@@ -12,7 +12,15 @@ const thumbnailTemplate = document.querySelector("#thumbnail-template");
 const viewer = document.querySelector("#meme-viewer");
 const displayImage = bindImageViewer(viewer, queryInput);
 
-const stages = { bm25: "BM25", dense_ivf: "MiniLM + IVF", fused: "RRF", reranked: "Rerank" };
+const stages = {
+  bm25: "BM25",
+  dense_ivf: "MiniLM + IVF",
+  clip_image: "CLIP retrieval",
+  fused: "RRF",
+  reranked: "Cross-encoder rerank",
+  clip_reranked: "CLIP rerank",
+  final_rrf: "Final RRF",
+};
 let activeRequest;
 let lastQuery;
 let rankLimits;
@@ -23,13 +31,13 @@ function showRanks(container, meme) {
     const rank = meme.ranks?.[stage];
     const label = stages[stage];
     tile.textContent = rank == null ? "" : "#" + rank;
-    const missingStage = stage === "fused" || stage === "reranked" ? "RRF" : label;
-    const description = rank == null ?
-      "Outside the " + missingStage + " top " + rankLimits.retrieval :
-      label + " rank " + rank + (stage === "reranked" && !meme.rerank_scored ?
-        ", not scored by the cross-encoder" : "");
+    const rerank = stage === "reranked" || stage === "clip_reranked";
+    const description = rank == null
+      ? label + ": " + (rerank ? "outside the reranking top " + rankLimits.rerank : "no rank")
+      : label + " rank " + rank;
     tile.setAttribute("role", "img");
     tile.setAttribute("aria-label", description);
+    tile.title = description;
   }
 }
 

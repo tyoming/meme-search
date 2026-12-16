@@ -56,6 +56,12 @@ def weighted_minmax_fuse(
     return [Match(meme_id, rank, score) for rank, (meme_id, score) in enumerate(ordered, 1)]
 
 
+def rank_by_score(matches: list[Match], scores: dict[str, float]) -> dict[str, int]:
+    """Rank a fixed set by score, preserving its input order on ties."""
+    ordered = sorted(matches, key=lambda hit: -scores[hit.meme_id])
+    return {hit.meme_id: rank for rank, hit in enumerate(ordered, 1)}
+
+
 def visual_rank_fuse(
     prefix_matches: list[Match],
     ce_scores: dict[str, float],
@@ -69,20 +75,8 @@ def visual_rank_fuse(
     if not prefix_matches:
         return []
     orig_pos = {hit.meme_id: idx for idx, hit in enumerate(prefix_matches)}
-    ce_order = sorted(
-        prefix_matches,
-        key=lambda hit: (-ce_scores[hit.meme_id], orig_pos[hit.meme_id]),
-    )
-    r_ce = {hit.meme_id: rank for rank, hit in enumerate(ce_order, 1)}
-
-    if include_visual:
-        img_order = sorted(
-            prefix_matches,
-            key=lambda hit: (-clip_scores[hit.meme_id], orig_pos[hit.meme_id]),
-        )
-        r_img = {hit.meme_id: rank for rank, hit in enumerate(img_order, 1)}
-    else:
-        r_img = {}
+    r_ce = rank_by_score(prefix_matches, ce_scores)
+    r_img = rank_by_score(prefix_matches, clip_scores) if include_visual else {}
 
     fused_items = []
     for hit in prefix_matches:

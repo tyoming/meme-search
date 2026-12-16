@@ -34,7 +34,13 @@
       <button id="retry-analysis" type="button" class="quiet-button" hidden>Try again</button>
       <table id="candidate-table" class="candidate-table" hidden>
         <thead>
-          <tr><th scope="col">Meme</th><th scope="col">Retrieval</th><th scope="col">RRF</th><th scope="col">Rerank</th></tr>
+          <tr>
+            <th scope="col">Meme</th>
+            <th scope="col">Retrieval</th>
+            <th scope="col">RRF</th>
+            <th scope="col">Rerank</th>
+            <th scope="col">Final RRF</th>
+          </tr>
         </thead>
         <tbody></tbody>
       </table>
@@ -44,9 +50,17 @@
   <template id="candidate-template">
     <tr>
       <td class="candidate-meme"></td>
-      <td><div class="retrieval-ranks"><span class="rank-tile" data-stage="bm25"></span><span class="rank-tile" data-stage="dense_ivf"></span></div></td>
+      <td><div class="rank-stack">
+        <span class="rank-tile" data-stage="bm25"></span>
+        <span class="rank-tile" data-stage="dense_ivf"></span>
+        <span class="rank-tile" data-stage="clip_image"></span>
+      </div></td>
       <td><span class="rank-tile" data-stage="fused"></span></td>
-      <td><span class="rank-tile" data-stage="reranked"></span></td>
+      <td><div class="rank-stack">
+        <span class="rank-tile" data-stage="reranked"></span>
+        <span class="rank-tile" data-stage="clip_reranked"></span>
+      </div></td>
+      <td><span class="rank-tile" data-stage="final_rrf"></span></td>
     </tr>
   </template>
 
@@ -66,12 +80,31 @@
         <img alt="">
         <span class="image-message" hidden>Image unavailable</span>
       </div>
-      <dl class="viewer-ranks">
-        <div><dt>BM25</dt><dd><span class="rank-tile" data-stage="bm25"></span></dd></div>
-        <div><dt>MiniLM + IVF</dt><dd><span class="rank-tile" data-stage="dense_ivf"></span></dd></div>
-        <div><dt>RRF</dt><dd><span class="rank-tile" data-stage="fused"></span></dd></div>
-        <div><dt>Rerank</dt><dd><span class="rank-tile" data-stage="reranked"></span></dd></div>
-      </dl>
+      <div class="viewer-ranks">
+        <div>
+          <h2>Retrieval</h2>
+          <dl>
+            <div><dt>BM25</dt><dd><span class="rank-tile" data-stage="bm25"></span></dd></div>
+            <div><dt>MiniLM + IVF</dt><dd><span class="rank-tile" data-stage="dense_ivf"></span></dd></div>
+            <div><dt>CLIP</dt><dd><span class="rank-tile" data-stage="clip_image"></span></dd></div>
+          </dl>
+        </div>
+        <div>
+          <h2>RRF</h2>
+          <span class="rank-tile" data-stage="fused"></span>
+        </div>
+        <div>
+          <h2>Rerank</h2>
+          <dl>
+            <div><dt>Cross-encoder</dt><dd><span class="rank-tile" data-stage="reranked"></span></dd></div>
+            <div><dt>CLIP</dt><dd><span class="rank-tile" data-stage="clip_reranked"></span></dd></div>
+          </dl>
+        </div>
+        <div>
+          <h2>Final RRF</h2>
+          <span class="rank-tile" data-stage="final_rrf"></span>
+        </div>
+      </div>
     </div>
   </dialog>
 </body>
